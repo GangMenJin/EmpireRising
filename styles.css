@@ -242,11 +242,25 @@ svg {
   height: 100%;
   cursor: grab;
   touch-action: none;
-  transform: translateZ(0);
-  backface-visibility: hidden;
 }
 
+#gameCanvas:is(.is-targeting, .is-demolishing, .is-wall-drawing) { cursor: crosshair; }
 #gameCanvas.is-dragging { cursor: grabbing; }
+
+.battle-hover {
+  position: absolute;
+  z-index: 11;
+  width: max-content;
+  max-width: 190px;
+  padding: 6px 9px;
+  border: 1px solid #a49671;
+  border-radius: 4px;
+  background: #192119;
+  color: #f3eddb;
+  font-size: 11px;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
 
 body.is-camera-grabbing,
 body.is-camera-grabbing #gameCanvas {
@@ -875,7 +889,7 @@ body.is-camera-grabbing #gameCanvas {
   box-shadow: 0 0 12px rgba(244, 216, 111, .3);
 }
 .is-demolishing { cursor: crosshair; }
-.is-golden-cicada { cursor: crosshair; filter: saturate(1.08); }
+.is-golden-cicada { cursor: crosshair; }
 
 .build-grid {
   display: grid;
@@ -932,7 +946,7 @@ body.is-camera-grabbing #gameCanvas {
 .camera-controls {
   position: absolute;
   right: 16px;
-  bottom: 174px;
+  bottom: 132px;
   z-index: 3;
   display: flex;
   gap: 4px;
@@ -953,19 +967,19 @@ body.is-camera-grabbing #gameCanvas {
 .camera-controls button:hover { border-color: rgba(230, 204, 140, .6); }
 .camera-controls svg { width: 13px; height: 13px; }
 
-#miniMap { display: block; width: 100%; height: auto; border-radius: 2px; cursor: crosshair; touch-action: none; }
-
-.minimap-shell > span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding-top: 3px;
-  color: rgba(235, 235, 218, .62);
-  font-size: 7px;
+.camera-zoom {
+  display: grid;
+  min-width: 43px;
+  place-items: center;
+  border: 1px solid rgba(236, 228, 204, 0.2);
+  border-radius: 4px;
+  background: rgba(18, 24, 18, 0.84);
+  color: #e4d4a8;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
 }
 
-.minimap-shell > span svg { width: 9px; height: 9px; }
+#miniMap { display: block; width: 100%; height: auto; border-radius: 2px; cursor: crosshair; touch-action: none; }
 
 #minimapViewport {
   position: absolute;
@@ -978,12 +992,14 @@ body.is-camera-grabbing #gameCanvas {
 }
 
 .placement-hint {
-  position: fixed;
-  right: 16px;
-  bottom: 151px;
+  position: absolute;
+  left: 16px;
+  bottom: 54px;
+  max-width: calc(100% - 215px);
   z-index: 22;
   display: none;
   padding: 6px 9px;
+  pointer-events: none;
   border: 1px solid rgba(230, 203, 133, .34);
   border-radius: 4px;
   background: rgba(19, 25, 18, .94);
@@ -994,8 +1010,8 @@ body.is-camera-grabbing #gameCanvas {
 .placement-hint.is-visible { display: block; }
 
 .toast {
-  position: fixed;
-  bottom: 150px;
+  position: absolute;
+  bottom: 103px;
   left: 50%;
   z-index: 40;
   max-width: calc(100% - 32px);
@@ -1476,7 +1492,7 @@ body.is-camera-grabbing #gameCanvas {
   .build-card { min-height: 21px; gap: 2px; padding: 2px; font-size: 8px; }
   .build-card svg { width: 10px; height: 10px; }
   .build-card small { font-size: 7px; }
-  .faction-rail { top: 7px; left: 7px; gap: 4px; width: min(205px, 61vw); }
+  .faction-rail { top: 7px; left: 7px; gap: 4px; width: min(205px, 53%); }
   .faction-status { grid-template-columns: 21px minmax(0, 1fr) 27px; min-height: 28px; gap: 5px; padding: 4px 5px; }
   .status-symbol { width: 20px; height: 20px; }
   .status-symbol svg { width: 12px; height: 12px; }
@@ -1485,20 +1501,20 @@ body.is-camera-grabbing #gameCanvas {
   .status-count { width: 25px; font-size: 6px; }
   .status-count b { font-size: 10px; }
   .current-faction { display: none; }
-  .live-feed { top: 47px; right: 7px; width: 24vw; gap: 3px; }
+  .territory-badge { top: 7px; right: 7px; max-width: calc(47% - 21px); flex-wrap: wrap; gap: 3px 5px; padding: 5px 6px; }
+  .live-feed { top: 57px; right: 7px; width: 36%; gap: 3px; }
   .feed-item { max-width: 100%; padding: 5px 6px; font-size: 8px; }
   .feed-item:nth-child(n + 3) { display: none; }
   .order-readout { right: 124px; bottom: 7px; left: auto; min-width: 132px; padding: 4px 6px; gap: 5px; transform: none; }
   .minimap-shell { right: 7px; bottom: 7px; width: 112px; padding: 3px; }
-  .minimap-shell > span { display: none; }
-  .camera-controls { right: 7px; bottom: 130px; }
+  .camera-controls { right: 7px; bottom: 83px; }
   .camera-controls button { width: 25px; height: 23px; }
-  .placement-hint { right: 7px; bottom: 190px; font-size: 9px; }
+  .placement-hint { left: 7px; bottom: 113px; max-width: calc(100% - 14px); font-size: 9px; }
   .order-readout > svg { width: 13px; }
   .order-readout small { font-size: 7px; }
   .order-readout strong { font-size: 9px; }
-  .battle-callout { top: 8px; padding: 7px 10px; font-size: 11px; white-space: nowrap; }
-  .toast { bottom: 211px; }
+  .battle-callout { top: 115px; padding: 7px 10px; font-size: 11px; text-align: center; }
+  .toast { bottom: 158px; }
   .start-screen { align-items: start; padding: 21px 12px; }
   .start-content { max-width: 440px; }
   .start-heading { margin-bottom: 17px; }
@@ -1550,4 +1566,13 @@ body.is-camera-grabbing #gameCanvas {
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+}
+
+[data-desktop-shell] .app {
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+[data-desktop-shell] :is(.topbar, .command-deck, .faction-rail, .live-feed, .toast) {
+  display: none;
 }

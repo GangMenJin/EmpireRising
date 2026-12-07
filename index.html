@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#121510">
   <title>&#x809B;&#x95E8;&#x7D27;&#xFF1A;&#x5E1D;&#x56FD;&#x5D1B;&#x8D77;</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="styles.css?v=20261207-12">
+  <link rel="stylesheet" href="styles.css?v=20261207-13">
   <script src="lucide.min.js?v=20261203-4"></script>
-  <script src="game.js?v=20261207-12" defer></script>
+  <script src="game.js?v=20261207-13" defer></script>
 </head>
 <body>
   <div class="app" id="app">
@@ -41,6 +41,7 @@
 
     <main class="battle-stage" id="battleStage">
       <canvas id="gameCanvas" aria-label="&#x4E09;&#x65B9;&#x5B9E;&#x65F6;&#x6218;&#x573A;"></canvas>
+      <div class="battle-hover" id="battleHover" aria-hidden="true" hidden></div>
       <div class="crisis-overlay" id="crisisOverlay" aria-hidden="true"></div>
       <div class="canvas-vignette" aria-hidden="true"></div>
 
@@ -50,9 +51,9 @@
       <div class="minimap-shell" id="minimapShell" aria-label="&#x6218;&#x573A;&#x5C0F;&#x5730;&#x56FE;">
         <canvas id="miniMap" width="180" height="108"></canvas>
         <i id="minimapViewport"></i>
-        <span><i data-lucide="move"></i>&#x53CC;&#x6307;&#x7F29;&#x653E;&#xFF0C;&#x5355;&#x6307;&#x62D6;&#x52A8;&#x6216;&#x5C0F;&#x5730;&#x56FE;&#x79FB;&#x52A8;&#x89C6;&#x89D2;</span>
       </div>
       <div class="camera-controls" aria-label="&#x76F8;&#x673A;&#x5FEB;&#x6377;&#x63A7;&#x5236;">
+        <output class="camera-zoom" id="cameraZoom" aria-label="&#x7F29;&#x653E;">100%</output>
         <button type="button" data-camera="base" title="&#x56DE;&#x5230;&#x57FA;&#x5730;"><i data-lucide="home"></i></button>
         <button type="button" data-camera="center" title="&#x8DF3;&#x5230;&#x6218;&#x573A;&#x4E2D;&#x5FC3;"><i data-lucide="locate-fixed"></i></button>
         <button type="button" data-camera="enemy" title="&#x8DF3;&#x5230;&#x6700;&#x8FD1;&#x654C;&#x65B9;&#x6838;&#x5FC3;"><i data-lucide="crosshair"></i></button>
@@ -70,6 +71,8 @@
 
       <div class="battle-callout" id="battleCallout" aria-live="assertive"></div>
       <div class="countdown" id="countdown" aria-live="assertive"></div>
+      <div class="placement-hint" id="placementHint"></div>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
     </main>
 
     <section class="command-deck" aria-label="&#x4F5C;&#x6218;&#x63A7;&#x5236;&#x53F0;">
@@ -127,10 +130,6 @@
         </div>
       </div>
     </section>
-
-    <div class="placement-hint" id="placementHint"></div>
-
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
     <section class="modal-screen start-screen is-open" id="startScreen" aria-labelledby="startTitle">
       <div class="start-backdrop" aria-hidden="true"></div>

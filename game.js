@@ -124,6 +124,9 @@
   const TERRITORY_CONTROL_STEP = 48;
   const MIN_ZOOM = 0.55;
   const MAX_ZOOM = 2.6;
+  const RENDER_PIXEL_LIMIT = 2_600_000;
+  const SOFTWARE_PIXEL_LIMIT = 1_300_000;
+  const MINIMAP_INTERVAL = 100;
   const GOLDEN_CICADA_TOGGLE_TARGET = 10;
   const GOLDEN_TOAD = "\u91d1\u87fe";
   const GOLDEN_CICADA_SWITCH_INTERVAL = 900;
@@ -134,6 +137,7 @@
   };
   const refs = {
     canvas: document.getElementById("gameCanvas"), stage: document.getElementById("battleStage"),
+    battleHover: document.getElementById("battleHover"), cameraZoom: document.getElementById("cameraZoom"),
     factionRail: document.getElementById("factionRail"), liveFeed: document.getElementById("liveFeed"),
     orderReadout: document.getElementById("orderReadout"), orderValue: document.getElementById("orderValue"),
     resetOrderButton: document.getElementById("resetOrderButton"), battleCallout: document.getElementById("battleCallout"),
@@ -168,13 +172,19 @@
 
   const canvas = refs.canvas;
   const ctx = canvas.getContext("2d", { alpha: false });
+  const minimapCtx = refs.miniMap.getContext("2d", { alpha: false });
   let width = 900;
   let height = 520;
   let cameraX = 0;
   let cameraY = 0;
   let cameraZoom = 1;
   let dpr = 1;
-  let resizeTimer = 0;
+  let resizeRequested = true;
+  let redrawRequested = true;
+  let groundLayer = null;
+  let territoryLayer = null;
+  let paintedTerritory = null;
+  let nextMinimapPaint = 0;
   let renderErrorLogged = false;
   let cameraRevision = 0;
   let renderedCameraRevision = 0;
@@ -203,7 +213,6 @@
   let shots = [];
   let effects = [];
   let particles = [];
-  let scenery = [];
   let recentFeed = [];
   let resource = 0;
   let income = 0;
@@ -221,6 +230,8 @@
   let goldenCicada = false;
   let goldenCicadaClicks = 0;
   let lastDemolishToggleAt = -Infinity;
+  let desktopBridge = null;
+  let desktopHudSignature = "";
   let crisisLevel = 0;
   let battlePressure = 0;
   let pressureAtmosphereClock = 0;
@@ -230,7 +241,8 @@
   let lastMeleeImpact = 0;
   let wallDrag = null;
   let viewport = { x: 0, y: 0, width: 900, height: 520 };
-  const pointerState = { id: null, x: 0, y: 0, worldX: 0, worldY: 0, moved: false };
+  const pointerState = { id: null, x: 0, y: 0, worldX: 0, worldY: 0, moved: false, panOnly: false };
+  let hoverPointer = null;
   const activePointers = new Map();
   const miniMapPointerState = { id: null, moved: false };
   const pinchState = {
@@ -285,9 +297,9 @@
     });
   }
 
-  function territoryInfluenceAt(factionId, x, y) {
+  function territoryInfluenceAt(circles, x, y) {
     let best = 0;
-    for (const circle of territoryCircles(factionId)) {
+    for (const circle of circles) {
       const rx = Math.max(1, circle.rx);
       const ry = Math.max(1, circle.ry);
       const normalized = Math.sqrt(((x - circle.x) / rx) ** 2 + ((y - circle.y) / ry) ** 2);
@@ -297,10 +309,10 @@
   }
 
   function territoryAnalysis(force = false) {
-    const circlesKey = factions.map((faction) => territoryCircles(faction.id)
+    const factionCircles = factions.map((faction) => territoryCircles(faction.id));
+    const snapshotKey = factionCircles.map((circles) => circles
       .map((circle) => `${circle.role}:${Math.round(circle.x)}:${Math.round(circle.y)}:${Math.round(circle.rx)}:${Math.round(circle.ry)}`)
       .join("|")).join(";");
-    const snapshotKey = circlesKey;
     if (!force && territorySnapshot.ownerAt instanceof Map && territorySnapshotKey === snapshotKey) return territorySnapshot;
     const step = TERRITORY_CONTROL_STEP;
     const counts = Object.fromEntries(factions.map((faction) => [faction.id, 0]));
@@ -310,10 +322,10 @@
       for (let x = step / 2; x < WORLD_WIDTH; x += step) {
         let owner = null;
         let influence = 0;
-        for (const faction of factions) {
-          const value = territoryInfluenceAt(faction.id, x, y);
+        for (let index = 0; index < factions.length; index += 1) {
+          const value = territoryInfluenceAt(factionCircles[index], x, y);
           if (value > influence + 0.0001) {
-            owner = faction.id;
+            owner = factions[index].id;
             influence = value;
           }
         }
@@ -328,13 +340,15 @@
       shares[faction.id] = { share: occupied ? counts[faction.id] / occupied : 0 };
     }
     const leader = [...factions].sort((a, b) => shares[b.id].share - shares[a.id].share)[0]?.id || null;
-    territorySnapshot = { counts, occupied, shares, leader, ownerAt };
+    territorySnapshot = { counts, occupied, shares, leader, ownerAt, factionCircles };
     territorySnapshotKey = snapshotKey;
     return territorySnapshot;
   }
 
   function invalidateTerritoryControl() {
     minimapFrameRevision = -1;
+    nextMinimapPaint = 0;
+    redrawRequested = true;
   }
 
   function territoryControlPercent(factionId) {
@@ -718,8 +732,10 @@
     return `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
   }
   function iconName(name) {
-    return name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`).replace(/^-/, "");
+    return name.replace(/(^|-)([a-z0-9])/g, (_, separator, letter) => letter.toUpperCase());
   }
+
+  const iconPaths = new Map();
 
   function drawLucideIcon(name, x, y, size, color = "#fff", strokeWidth = 2) {
     const paths = window.lucide?.icons && lucide.icons[iconName(name)];
@@ -733,7 +749,8 @@
     ctx.lineJoin = "round";
     paths.forEach(([tag, attrs]) => {
       if (tag === "path" && attrs.d) {
-        ctx.stroke(new Path2D(attrs.d));
+        if (!iconPaths.has(attrs.d)) iconPaths.set(attrs.d, new Path2D(attrs.d));
+        ctx.stroke(iconPaths.get(attrs.d));
       } else if (tag === "circle") {
         ctx.beginPath();
         ctx.arc(Number(attrs.cx), Number(attrs.cy), Number(attrs.r), 0, TAU);
@@ -773,20 +790,111 @@
     }
   }
 
+  function setText(element, value) {
+    const text = String(value);
+    if (element.textContent !== text) element.textContent = text;
+  }
+
+  function publishDesktopHud() {
+    if (!desktopBridge) return;
+    const active = Boolean(playerFactionId);
+    const faction = factionById[playerFactionId || selectedFactionId];
+    const home = cores.find((core) => core.faction === playerFactionId);
+    const unitCards = refs.unitGrid.children;
+    const buildCards = refs.buildGrid.children;
+    const army = { gang: 0, fur: 0, thanos: 0 };
+    for (const unit of units) if (!unit.dead) army[unit.faction] += 1;
+    const cardState = (id, def, card, index = -1) => ({
+      id, name: def.name, icon: def.icon, cost: def.cost,
+      tip: index < 0 ? card?.getAttribute("aria-label") : `${def.name} \u00b7 ${def.role} [${index + 1}]`,
+      active: Boolean(card?.classList.contains("is-active")),
+      available: Boolean(card && !card.classList.contains("is-disabled"))
+    });
+    const hud = {
+      mode: gameState, muted, health: home ? home.hp / home.maxHp : 1,
+      phase: gameState === "paused" ? "\u5df2\u6682\u505c"
+        : gameState === "ended" ? "\u6218\u6597\u7ed3\u675f" : refs.phaseLabel.textContent,
+      time: active ? formatTime(elapsed) : "--:--",
+      cores: factions.map((entry) => {
+        const core = cores.find((item) => item.faction === entry.id);
+        return { name: entry.name, color: entry.color, player: entry.id === playerFactionId,
+          hp: Math.ceil(core?.hp ?? 0), maxHp: core?.maxHp ?? 1600, army: army[entry.id] };
+      }),
+      resource: active ? Math.floor(resource) : 0,
+      income: active ? income : 0,
+      population: active ? refs.populationValue.textContent : "0/15",
+      level: active ? refs.levelValue.textContent : "LV.1",
+      levelCost: active ? refs.levelCost.textContent : "\u5347\u7ea7 210",
+      canUpgrade: active && !refs.levelButton.classList.contains("is-disabled"),
+      skill: { name: faction.skillName, icon: faction.skillIcon, tip: faction.skillDescription,
+        charge: active ? refs.skillCharge.textContent : "0%", ready: active && skillCharge >= 100 },
+      units: faction.units.map((def, index) => cardState(def.id, def, unitCards[index], index)),
+      builds: Object.entries(BUILDING_TYPES).map(([id, def], index) => cardState(id, def, buildCards[index])),
+      demolish: { id: "demolish", name: refs.demolishButton.querySelector("span").textContent,
+        icon: goldenCicada ? "sparkles" : "trash-2", active: demolishMode,
+        tip: refs.demolishButton.getAttribute("aria-label") }
+    };
+    const signature = JSON.stringify(hud);
+    if (signature !== desktopHudSignature) {
+      desktopHudSignature = signature;
+      desktopBridge.syncHud(hud);
+    }
+  }
+
+  function connectDesktop() {
+    if (desktopBridge || !window.__coreBattleDesktopBridge) return;
+    desktopBridge = window.__coreBattleDesktopBridge;
+    document.documentElement.dataset.desktopShell = "pyside6";
+    resizeRequested = true;
+    const icons = new Set(["volume-2", "volume-x", "pause", "play", "rotate-ccw", "arrow-up-circle", "trash-2", "sparkles"]);
+    for (const faction of factions) {
+      icons.add(faction.skillIcon);
+      for (const unit of faction.units) icons.add(unit.icon);
+    }
+    for (const building of Object.values(BUILDING_TYPES)) icons.add(building.icon);
+    desktopBridge.loadIcons(Object.fromEntries([...icons]
+      .map((name) => [name, window.lucide?.icons[iconName(name)]]).filter(([, shapes]) => shapes)));
+    desktopBridge.command.connect((action, id) => {
+      if (action === "unit") deployPlayerUnit(id);
+      else if (action === "build") armBuilding(id);
+      else {
+        const button = { mute: refs.muteButton, pause: refs.pauseButton, restart: refs.restartButton,
+          upgrade: refs.levelButton, skill: refs.skillButton, demolish: refs.demolishButton }[action];
+        button?.click();
+      }
+    });
+    window.addEventListener(WINDOW_HIT_EVENT, ({ detail }) => {
+      if (detail?.kind === "core") desktopBridge.reportCoreHit(Math.round(detail.strength));
+    });
+    publishDesktopHud();
+  }
+
   function resizeCanvas() {
-    const hadGame = cores.length > 0;
-    const rect = refs.stage.getBoundingClientRect();
-    width = Math.max(320, rect.width);
-    height = Math.max(230, rect.height);
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
+    resizeRequested = false;
+    const nextWidth = refs.stage.clientWidth;
+    const nextHeight = refs.stage.clientHeight;
+    if (!nextWidth || !nextHeight) return;
+    const software = window.__coreBattleSoftwareRendering;
+    const budget = software ? SOFTWARE_PIXEL_LIMIT : RENDER_PIXEL_LIMIT;
+    const scale = Math.min(window.devicePixelRatio || 1, software ? 1 : 2, Math.sqrt(budget / (nextWidth * nextHeight)));
+    const pixelWidth = Math.max(1, Math.floor(nextWidth * scale));
+    const pixelHeight = Math.max(1, Math.floor(nextHeight * scale));
+    if (width === nextWidth && height === nextHeight && scale === dpr
+        && canvas.width === pixelWidth && canvas.height === pixelHeight) return;
+    const center = screenToWorld(width / 2, height / 2);
+    width = nextWidth;
+    height = nextHeight;
+    dpr = scale;
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    viewport = { x: cameraX, y: cameraY, width: worldViewWidth(), height: worldViewHeight() };
-    if (!hadGame) centerCameraOn(playerFactionId ? factionById[playerFactionId].spawn : { x: 0.16, y: 0.52 });
+    if (cores.length) {
+      cameraX = center.x - worldViewWidth() / 2;
+      cameraY = center.y - worldViewHeight() / 2;
+    } else centerCameraOn({ x: 0.16, y: 0.52 });
     clampCamera();
-    buildScenery();
-    draw(0);
+    cameraRevision += 1;
+    redrawRequested = true;
   }
 
   function worldViewWidth() {
@@ -817,6 +925,7 @@
   function setCameraZoomAt(nextZoom, centerX = width / 2, centerY = height / 2, anchor = null) {
     const worldAnchor = anchor || screenToWorld(centerX, centerY);
     const next = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
+    if (next === cameraZoom && !anchor) return;
     cameraZoom = next;
     cameraX = worldAnchor.x - centerX / cameraZoom;
     cameraY = worldAnchor.y - centerY / cameraZoom;
@@ -850,7 +959,7 @@
   }
 
   function buildScenery() {
-    scenery = [];
+    const scenery = [];
     const count = Math.round(150 * Math.sqrt(5));
     for (let i = 0; i < count; i += 1) {
       scenery.push({
@@ -859,6 +968,7 @@
         rotation: random(0, TAU)
       });
     }
+    return scenery;
   }
 
   function createAudio() {
@@ -944,6 +1054,7 @@
     refs.briefMark.innerHTML = `<i data-lucide="${faction.icon}"></i>`;
     refs.briefMark.style.color = faction.color;
     renderIcons(refs.briefMark);
+    publishDesktopHud();
     tone(390, 0.04, "triangle", 0.012, 60);
   }
 
@@ -971,11 +1082,16 @@
 
   function renderBuildConsole() {
     if (!playerFactionId) return;
-    refs.buildGrid.innerHTML = Object.entries(BUILDING_TYPES).map(([id, building]) => `
-      <button class="build-card" type="button" data-build="${id}" data-unlock="${building.unlock || 1}" style="--build-color:${factionById[playerFactionId].color}">
+    refs.buildGrid.innerHTML = Object.entries(BUILDING_TYPES).map(([id, building]) => {
+      const unlock = id === "tower" ? 2 : id === "mine" ? 3 : building.unlock || 1;
+      return `
+      <button class="build-card" type="button" data-build="${id}" data-unlock="${unlock}"
+        aria-label="${building.name}\uff0c${building.cost} \u77ff\u77f3\uff0c${building.population} \u4eba\u53e3${unlock > 1 ? `\uff0c${unlock} \u7ea7\u89e3\u9501` : ""}"
+        style="--build-color:${factionById[playerFactionId].color}">
         <i data-lucide="${building.icon}"></i><span>${building.name}</span><small>${building.cost}</small>
       </button>
-    `).join("");
+    `;
+    }).join("");
     refs.buildGrid.querySelectorAll("[data-build]").forEach((card) => {
       card.addEventListener("click", () => armBuilding(card.dataset.build));
     });
@@ -1030,6 +1146,7 @@
       : "\u62c6\u9664";
     refs.demolishButton.querySelector("span").textContent = label;
     refs.demolishButton.setAttribute("aria-label", goldenCicada ? "\u91d1\u87fe\uff1a\u4e00\u6b21\u62c6\u9664\u4efb\u610f\u58eb\u5175\u3001\u5efa\u7b51\u4e0e\u654c\u65b9\u6838\u5fc3" : label);
+    publishDesktopHud();
   }
 
   function unlockGoldenCicada() {
@@ -1103,6 +1220,7 @@
           : `\u8fde\u7eed\u5e03\u7f6e${buildingDef.name}\uff1a${buildingDef.cost} \u77ff\u77f3`)
       : "";
     refs.placementHint.classList.toggle("is-visible", Boolean(selectedBuild));
+    updateConsole(true);
   }
 
   function canPlaceBuilding(type, x, y) {
@@ -1467,6 +1585,12 @@
 
   function resetToStart() {
     gameState = "start";
+    desktopBridge?.clearNotices();
+    clearHover();
+    cancelCameraDrag();
+    selectedBuild = null;
+    demolishMode = false;
+    canvas.classList.remove("is-demolishing", "is-golden-cicada");
     refs.pauseButton.innerHTML = `<i data-lucide="pause"></i>`;
     renderIcons(refs.pauseButton);
     playerFactionId = null;
@@ -1492,9 +1616,12 @@
     refs.buildGrid.innerHTML = "";
     refs.buildHint.textContent = "";
     refs.placementHint.classList.remove("is-visible");
+    refs.toast.classList.remove("show");
     if (refs.demolishButton) {
       refs.demolishButton.innerHTML = `<i data-lucide="trash-2"></i><span>\u62c6\u9664</span>`;
       refs.demolishButton.classList.remove("is-active", "is-golden-cicada");
+      refs.demolishButton.setAttribute("aria-pressed", "false");
+      refs.demolishButton.setAttribute("aria-label", "\u81ea\u7531\u62c6\u9664\u5efa\u7b51");
       renderIcons(refs.demolishButton);
     }
     refs.levelValue.textContent = "LV.1";
@@ -1510,15 +1637,19 @@
       refs.crisisOverlay.style.setProperty("--crisis", "0");
       refs.crisisOverlay.classList.remove("is-critical");
     }
+    publishDesktopHud();
     draw(0);
   }
 
   function pauseGame() {
     if (gameState !== "playing") return;
     gameState = "paused";
+    clearHover();
+    cancelCameraDrag();
     refs.pauseScreen.classList.add("is-open");
     refs.pauseButton.innerHTML = `<i data-lucide="play"></i>`;
     renderIcons(refs.pauseButton);
+    publishDesktopHud();
   }
 
   function resumeGame() {
@@ -1528,6 +1659,7 @@
     refs.pauseButton.innerHTML = `<i data-lucide="pause"></i>`;
     renderIcons(refs.pauseButton);
     lastFrame = performance.now();
+    publishDesktopHud();
   }
 
   function spawnUnit(factionId, unitDef, atX, atY, silent = false) {
@@ -2468,28 +2600,36 @@
     spawnImpact(unit.x, unit.y, 7, COLORS[unit.faction].main, 0.45);
   }
 
-  function buildingHitAt(point) {
-    const building = buildings
-      .filter((building) => building.active && (goldenCicada || building.faction === playerFactionId))
-      .map((building) => ({
-        building,
-        distance: building.type === "wall"
-          ? distanceToWall(building, point)
-          : Math.hypot(building.x - point.x, building.y - point.y)
-      }))
-      .filter((entry) => entry.distance <= (entry.building.type === "wall"
-        ? (entry.building.wallHalfWidth || WALL_HALF_WIDTH) + 20
-        : entry.building.radius + 18))
-      .sort((a, b) => a.distance - b.distance)[0]?.building || null;
-    if (building) return building;
+  function buildingHitAt(point, ownOnly = !goldenCicada) {
+    let nearest = null;
+    let best = Infinity;
+    for (const building of buildings) {
+      if (!building.active || (ownOnly && building.faction !== playerFactionId)) continue;
+      const wall = building.type === "wall";
+      const separation = wall ? distanceToWall(building, point) : distance(building, point);
+      const reach = wall ? (building.wallHalfWidth || WALL_HALF_WIDTH) + 20 : building.radius + 18;
+      if (separation <= reach && separation < best) {
+        nearest = building;
+        best = separation;
+      }
+    }
+    if (nearest) return nearest;
     return cores.find((core) => core.active
       && Math.hypot(core.x - point.x, core.y - point.y) <= core.radius + 20) || null;
   }
 
   function unitHitAt(point) {
-    return units
-      .filter((unit) => !unit.dead && Math.hypot(unit.x - point.x, unit.y - point.y) <= 18 * (unit.scale || 1))
-      .sort((a, b) => Math.hypot(a.x - point.x, a.y - point.y) - Math.hypot(b.x - point.x, b.y - point.y))[0] || null;
+    let nearest = null;
+    let best = Infinity;
+    for (const unit of units) {
+      if (unit.dead) continue;
+      const separation = (unit.x - point.x) ** 2 + (unit.y - point.y) ** 2;
+      if (separation <= (18 * (unit.scale || 1)) ** 2 && separation < best) {
+        nearest = unit;
+        best = separation;
+      }
+    }
+    return nearest;
   }
 
   function demolitionTargetAt(point) {
@@ -2718,6 +2858,7 @@
     if (core.hp <= 0) {
       core.active = false;
       coreAlive[core.faction] = false;
+      invalidateTerritoryControl();
       const faction = factionById[core.faction];
       const conqueror = source?.faction && source.faction !== core.faction ? factionById[source.faction] : null;
       effects.push({ type: "core", faction: core.faction, x: core.x, y: core.y, life: 2.1, maxLife: 2.1, radius: core.radius });
@@ -2740,6 +2881,7 @@
     core.active = false;
     core.hp = 0;
     coreAlive[core.faction] = false;
+    invalidateTerritoryControl();
     effects.push({ type: "core", faction: core.faction, x: core.x, y: core.y, life: 2.1, maxLife: 2.1, radius: core.radius });
     addFeed(`<b>${factionById[core.faction].name} \u6838\u5fc3\u88ab\u62c6\u9664</b>`);
     shake = 0.7;
@@ -2799,7 +2941,7 @@
       endGame(standing[0].faction, standing[0].faction === playerFactionId ? "elimination" : "defeat");
       return;
     }
-    const control = territoryAnalysis(true);
+    const control = territoryAnalysis();
     const territoryLeader = allowTerritory && factions.find((faction) => control.shares[faction.id]?.share >= TERRITORY_CONTROL_TARGET);
     if (territoryLeader) {
       endGame(territoryLeader.id, "territory");
@@ -2810,6 +2952,7 @@
   function endGame(winner, reason = "defeat") {
     if (gameState === "ended") return;
     gameState = "ended";
+    clearHover();
     elapsed = (performance.now() - startedAt) / 1000;
     const playerWon = winner === playerFactionId;
     const coreDemolished = reason === "demolished";
@@ -2849,6 +2992,7 @@
     }
     renderIcons(refs.resultEmblem);
     renderIcons(refs.playAgainButton);
+    updateConsole(true);
     tone(playerWon ? 440 : 120, 0.35, playerWon ? "triangle" : "sawtooth", 0.04, playerWon ? 220 : -45);
   }
 
@@ -2907,12 +3051,22 @@
   }
 
   function addFeed(html) {
+    if (desktopBridge) {
+      const template = document.createElement("template");
+      template.innerHTML = html;
+      desktopBridge.notify("feed", template.content.textContent);
+      return;
+    }
     recentFeed.unshift(html);
     recentFeed = recentFeed.slice(0, 3);
     refs.liveFeed.innerHTML = recentFeed.map((entry, index) => `<div class="feed-item" style="opacity:${1 - index * 0.19}">${entry}</div>`).join("");
   }
 
   function announce(text, duration = 1400) {
+    if (desktopBridge) {
+      desktopBridge.notify("announce", text);
+      return;
+    }
     refs.battleCallout.textContent = text;
     refs.battleCallout.classList.remove("show");
     void refs.battleCallout.offsetWidth;
@@ -2931,6 +3085,10 @@
   }
 
   function showToast(text) {
+    if (desktopBridge) {
+      desktopBridge.notify("toast", text);
+      return;
+    }
     refs.toast.textContent = text;
     refs.toast.classList.add("show");
     clearTimeout(showToast.timer);
@@ -3131,51 +3289,85 @@
     tone(520, 0.055, "sine", 0.012, 100);
   }
 
+  function trackHover(event, x, y) {
+    if (event.pointerType === "touch" || x < 0 || y < 0 || x >= width || y >= height) {
+      clearHover();
+    } else {
+      hoverPointer = { x, y };
+    }
+  }
+
+  function clearHover() {
+    hoverPointer = null;
+    refs.battleHover.hidden = true;
+    canvas.classList.remove("is-targeting");
+  }
+
+  function previewPoint() {
+    if (hoverPointer && hoverPointer.x < width && hoverPointer.y < height) {
+      return screenToWorld(hoverPointer.x, hoverPointer.y);
+    }
+    if (pointerState.id !== null && !pointerState.moved && !pointerState.panOnly) {
+      return { x: pointerState.worldX, y: pointerState.worldY };
+    }
+    return null;
+  }
+
+  function cancelPlacement() {
+    if (gameState !== "playing") return false;
+    if (demolishMode) setDemolishMode(false);
+    else if (selectedBuild) {
+      cancelCameraDrag();
+      armBuilding(selectedBuild);
+    } else return false;
+    return true;
+  }
+
+  function zoomWithWheel(event) {
+    if (gameState !== "playing" || pinchState.active || wallDrag) return;
+    event.preventDefault();
+    const rect = canvas.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const distance = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1);
+    trackHover(event, x, y);
+    setCameraZoomAt(cameraZoom * Math.exp(-clamp(distance, -400, 400) * 0.002), x, y);
+  }
+
   function beginCameraDrag(event) {
-    if (gameState !== "playing" || event.button > 0) return;
     const isTouch = event.pointerType === "touch";
-    if (isTouch && activePointers.has(event.pointerId)) return;
+    const panOnly = event.button === 1 && !isTouch;
+    if (gameState !== "playing" || pinchState.active || (event.button !== 0 && !panOnly)) return;
+    if (activePointers.has(event.pointerId) || (activePointers.size
+        && (!isTouch || [...activePointers.values()].some((pointer) => pointer.type !== "touch")))) return;
     event.preventDefault();
     const rect = canvas.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     const worldPoint = screenToWorld(x, y);
-    activePointers.set(event.pointerId, { x, y, type: event.pointerType || "mouse", worldX: worldPoint.x, worldY: worldPoint.y });
+    trackHover(event, x, y);
+    activePointers.set(event.pointerId, { x, y, type: event.pointerType || "mouse" });
     try { canvas.setPointerCapture?.(event.pointerId); } catch {}
-    if (isTouch) {
-      if (activePointers.size >= 2) {
-        beginPinch();
-        return;
-      }
-      pointerState.id = event.pointerId;
-      pointerState.x = x;
-      pointerState.y = y;
-      pointerState.worldX = worldPoint.x;
-      pointerState.worldY = worldPoint.y;
-      pointerState.moved = false;
-      if (selectedBuild === "wall") {
-        wallDrag = { pointerId: event.pointerId, startX: worldPoint.x, startY: worldPoint.y, endX: worldPoint.x, endY: worldPoint.y, points: [{ x: worldPoint.x, y: worldPoint.y }] };
-        canvas.classList.add("is-wall-drawing");
-        return;
-      }
-      canvas.classList.add("is-dragging");
-      document.body.classList.add("is-camera-grabbing");
+    if (isTouch && activePointers.size >= 2) {
+      beginPinch();
       return;
     }
-    if (pointerState.id !== null && pointerState.id !== event.pointerId) pointerState.id = null;
     pointerState.id = event.pointerId;
     pointerState.x = x;
     pointerState.y = y;
     pointerState.worldX = worldPoint.x;
     pointerState.worldY = worldPoint.y;
     pointerState.moved = false;
-    if (selectedBuild === "wall") {
+    pointerState.panOnly = panOnly;
+    if (selectedBuild === "wall" && !panOnly) {
       wallDrag = { pointerId: event.pointerId, startX: pointerState.worldX, startY: pointerState.worldY, endX: pointerState.worldX, endY: pointerState.worldY, points: [{ x: pointerState.worldX, y: pointerState.worldY }] };
       canvas.classList.add("is-wall-drawing");
       return;
     }
-    canvas.classList.add("is-dragging");
-    document.body.classList.add("is-camera-grabbing");
+    if (!demolishMode || panOnly) {
+      canvas.classList.add("is-dragging");
+      document.body.classList.add("is-camera-grabbing");
+    }
   }
 
   function pinchMetrics() {
@@ -3190,7 +3382,7 @@
   }
 
   function beginPinch() {
-    pinchState.pointers = new Map(Array.from(activePointers.entries()).slice(0, 2));
+    pinchState.pointers = new Map([...activePointers].filter(([, pointer]) => pointer.type === "touch").slice(0, 2));
     const metrics = pinchMetrics();
     if (!metrics) return;
     wallDrag = null;
@@ -3225,12 +3417,12 @@
     pointerState.moved = false;
     canvas.classList.remove("is-pinching", "is-dragging", "is-wall-drawing");
     document.body.classList.remove("is-camera-grabbing");
-    updateMinimap();
   }
 
   function beginTouchCamera(event) {
     if (gameState !== "playing") return;
     event.preventDefault();
+    clearHover();
     const rect = canvas.getBoundingClientRect();
     if (event.touches.length >= 2) {
       activePointers.clear();
@@ -3255,6 +3447,7 @@
     pointerState.worldX = worldPoint.x;
     pointerState.worldY = worldPoint.y;
     pointerState.moved = false;
+    pointerState.panOnly = false;
     if (selectedBuild === "wall") {
       wallDrag = { pointerId: pointerState.id, startX: pointerState.worldX, startY: pointerState.worldY, endX: pointerState.worldX, endY: pointerState.worldY, points: [{ x: pointerState.worldX, y: pointerState.worldY }] };
       canvas.classList.add("is-wall-drawing");
@@ -3292,17 +3485,15 @@
       wallDrag.endY = worldPoint.y;
       appendWallPoint(wallDrag, { x: wallDrag.endX, y: wallDrag.endY });
       pointerState.moved = true;
-      redrawBattleView();
       return;
     }
     const dx = x - pointerState.x;
     const dy = y - pointerState.y;
     if (!pointerState.moved && Math.hypot(dx, dy) > 3) pointerState.moved = true;
     if (!pointerState.moved) return;
-    setCamera(cameraX - dx, cameraY - dy);
+    setCamera(cameraX - dx / cameraZoom, cameraY - dy / cameraZoom);
     pointerState.x = x;
     pointerState.y = y;
-    updateMinimap();
   }
 
   function endTouchCamera(event) {
@@ -3318,6 +3509,7 @@
     event.preventDefault();
     const wasMoved = pointerState.moved;
     const pointerId = pointerState.id;
+    activePointers.delete(pointerId);
     canvas.classList.remove("is-dragging");
     document.body.classList.remove("is-camera-grabbing");
     if (wallDrag?.pointerId === pointerId) {
@@ -3353,8 +3545,11 @@
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     const worldPoint = screenToWorld(x, y);
-    if (activePointers.has(event.pointerId)) {
-      activePointers.set(event.pointerId, { x, y, type: event.pointerType || activePointers.get(event.pointerId).type, worldX: worldPoint.x, worldY: worldPoint.y });
+    trackHover(event, x, y);
+    const tracked = activePointers.get(event.pointerId);
+    if (tracked) {
+      tracked.x = x;
+      tracked.y = y;
     }
     if (pinchState.active) {
       if (pinchState.pointers.has(event.pointerId)) {
@@ -3364,36 +3559,27 @@
       }
       return;
     }
-    if (demolishMode) {
-      pointerState.x = x;
-      pointerState.y = y;
-      pointerState.worldX = worldPoint.x;
-      pointerState.worldY = worldPoint.y;
-      if (pointerState.id === null) return;
-      return;
-    }
     if (pointerState.id !== event.pointerId) return;
+    pointerState.worldX = worldPoint.x;
+    pointerState.worldY = worldPoint.y;
     if (wallDrag?.pointerId === event.pointerId) {
       wallDrag.endX = worldPoint.x;
       wallDrag.endY = worldPoint.y;
       appendWallPoint(wallDrag, { x: wallDrag.endX, y: wallDrag.endY });
       pointerState.moved = true;
-      redrawBattleView();
       return;
     }
     const dx = x - pointerState.x;
     const dy = y - pointerState.y;
     if (!pointerState.moved && Math.hypot(dx, dy) > 3) pointerState.moved = true;
-    if (!pointerState.moved) return;
-    setCamera(cameraX - dx, cameraY - dy);
+    if (!pointerState.moved || (demolishMode && !pointerState.panOnly)) return;
+    setCamera(cameraX - dx / cameraZoom, cameraY - dy / cameraZoom);
     pointerState.x = x;
     pointerState.y = y;
-    updateMinimap();
   }
 
   function endCameraDrag(event) {
-    const isTouch = event.pointerType === "touch";
-    if (isTouch && !activePointers.has(event.pointerId) && !pinchState.active) return;
+    if (!activePointers.has(event.pointerId)) return;
     activePointers.delete(event.pointerId);
     if (pinchState.active) {
       event.preventDefault();
@@ -3418,7 +3604,7 @@
       placeWallPoints(drag.points);
       return;
     }
-    if (!wasMoved) handleStagePointer(event);
+    if (!wasMoved && !pointerState.panOnly && event.button === 0) handleStagePointer(event);
   }
 
   function cancelCameraDrag(pointerId = pointerState.id) {
@@ -3450,34 +3636,40 @@
     }
   }
 
-  function updateMinimap() {
-    if (!refs.miniMap || minimapFrameRevision === cameraRevision) return;
-    minimapFrameRevision = cameraRevision;
-    const mapCtx = refs.miniMap.getContext("2d");
+  function updateMinimap(timestamp, control) {
+    if (minimapFrameRevision !== cameraRevision) {
+      minimapFrameRevision = cameraRevision;
+      setText(refs.cameraZoom, `${Math.round(cameraZoom * 100)}%`);
+      const mapRect = refs.miniMap.getBoundingClientRect();
+      const shellRect = refs.minimapShell.getBoundingClientRect();
+      const mapLeft = mapRect.left - shellRect.left - refs.minimapShell.clientLeft;
+      const mapTop = mapRect.top - shellRect.top - refs.minimapShell.clientTop;
+      refs.minimapViewport.style.left = `${mapLeft + cameraX / WORLD_WIDTH * mapRect.width}px`;
+      refs.minimapViewport.style.top = `${mapTop + cameraY / WORLD_HEIGHT * mapRect.height}px`;
+      refs.minimapViewport.style.width = `${clamp(worldViewWidth() / WORLD_WIDTH, 0, 1) * mapRect.width}px`;
+      refs.minimapViewport.style.height = `${clamp(worldViewHeight() / WORLD_HEIGHT, 0, 1) * mapRect.height}px`;
+    }
+    if (timestamp < nextMinimapPaint) return;
+    nextMinimapPaint = timestamp + MINIMAP_INTERVAL;
+    const mapCtx = minimapCtx;
     const mapWidth = refs.miniMap.width;
     const mapHeight = refs.miniMap.height;
     mapCtx.fillStyle = "#667b55";
     mapCtx.fillRect(0, 0, mapWidth, mapHeight);
-    const control = territoryAnalysis();
-    const step = TERRITORY_CONTROL_STEP;
-    for (const [cell, owner] of control.ownerAt) {
-      const [column, row] = cell.split(",").map(Number);
-      mapCtx.fillStyle = rgba(COLORS[owner].main, 0.72);
-      mapCtx.fillRect(column * step / WORLD_WIDTH * mapWidth, row * step / WORLD_HEIGHT * mapHeight,
-        step / WORLD_WIDTH * mapWidth + 0.25, step / WORLD_HEIGHT * mapHeight + 0.25);
-    }
+    mapCtx.globalAlpha = 0.72;
+    mapCtx.drawImage(territoryLayer, 0, 0, mapWidth, mapHeight);
+    mapCtx.globalAlpha = 1;
     for (const faction of factions) {
-      const circles = territoryCircles(faction.id);
+      const circles = control.factionCircles[factionIndex[faction.id]];
       if (!circles.length) continue;
       mapCtx.save();
-      mapCtx.globalAlpha = 0.16;
       mapCtx.beginPath();
       for (const circle of circles) {
         mapCtx.moveTo(circle.x / WORLD_WIDTH * mapWidth + circle.rx / WORLD_WIDTH * mapWidth, circle.y / WORLD_HEIGHT * mapHeight);
         mapCtx.ellipse(circle.x / WORLD_WIDTH * mapWidth, circle.y / WORLD_HEIGHT * mapHeight,
           circle.rx / WORLD_WIDTH * mapWidth, circle.ry / WORLD_HEIGHT * mapHeight, 0, 0, TAU);
       }
-      mapCtx.fillStyle = rgba(COLORS[faction.id].main, 0.56);
+      mapCtx.fillStyle = rgba(COLORS[faction.id].main, 0.09);
       mapCtx.fill();
       mapCtx.restore();
     }
@@ -3487,14 +3679,6 @@
       mapCtx.arc(node.x / WORLD_WIDTH * mapWidth, node.y / WORLD_HEIGHT * mapHeight, 2, 0, TAU);
       mapCtx.fill();
     });
-    const mapRect = refs.miniMap.getBoundingClientRect();
-    const shellRect = refs.minimapShell.getBoundingClientRect();
-    const mapLeft = mapRect.left - shellRect.left;
-    const mapTop = mapRect.top - shellRect.top;
-    refs.minimapViewport.style.left = `${mapLeft + cameraX / WORLD_WIDTH * mapRect.width}px`;
-    refs.minimapViewport.style.top = `${mapTop + cameraY / WORLD_HEIGHT * mapRect.height}px`;
-    refs.minimapViewport.style.width = `${Math.max(4, worldViewWidth() / WORLD_WIDTH * mapRect.width)}px`;
-    refs.minimapViewport.style.height = `${Math.max(3, worldViewHeight() / WORLD_HEIGHT * mapRect.height)}px`;
     cores.forEach((core) => {
       mapCtx.fillStyle = COLORS[core.faction].main;
       mapCtx.beginPath();
@@ -3513,20 +3697,6 @@
     const x = clamp((event.clientX - rect.left) / Math.max(rect.width, 1), 0, 1);
     const y = clamp((event.clientY - rect.top) / Math.max(rect.height, 1), 0, 1);
     centerCameraOn({ x, y });
-    updateMinimap();
-    redrawBattleView();
-  }
-
-  function redrawBattleView() {
-    try {
-      draw(0);
-    } catch (error) {
-      if (!renderErrorLogged) {
-        renderErrorLogged = true;
-        console.error("Battle render failed", error);
-      }
-      updateMinimap();
-    }
   }
 
   function beginMinimapDrag(event) {
@@ -3570,30 +3740,30 @@
   }
 
   function updateConsole(force = false) {
-    if (!force && performance.now() - lastUi < 45) return;
+    if (!force && performance.now() - lastUi < 90) return;
     lastUi = performance.now();
     if (!playerFactionId) return;
     const faction = factionById[playerFactionId];
     const playerCore = cores.find((core) => core.faction === playerFactionId);
     const canDeploy = Boolean(playerCore?.active) && gameState === "playing";
-    refs.resourceValue.textContent = Math.floor(resource);
-    refs.incomeValue.textContent = `+${income}/s`;
+    setText(refs.resourceValue, Math.floor(resource));
+    setText(refs.incomeValue, `+${income}/s`);
     const population = playerPopulation();
     const populationCap = maxPopulation();
-    refs.populationValue.textContent = `${population}/${populationCap}`;
+    setText(refs.populationValue, `${population}/${populationCap}`);
     refs.populationFill.style.width = `${clamp(population / populationCap * 100, 0, 100)}%`;
-    refs.levelValue.textContent = `LV.${level}`;
+    setText(refs.levelValue, `LV.${level}`);
     refs.levelFill.style.width = `${level / LEVEL_RULES.length * 100}%`;
     const maxLevel = level >= LEVEL_RULES.length;
     const levelCost = maxLevel ? 0 : LEVEL_RULES[level - 1].nextCost;
-    refs.levelCost.textContent = maxLevel ? `\u5df2\u6ee1\u7ea7` : `\u5347\u7ea7 ${levelCost}`;
+    setText(refs.levelCost, maxLevel ? `\u5df2\u6ee1\u7ea7` : `\u5347\u7ea7 ${levelCost}`);
     refs.levelButton.classList.toggle("is-disabled", !canDeploy || maxLevel || resource < levelCost);
     refs.unitGrid.querySelectorAll(".unit-card").forEach((card) => {
       const unit = card.dataset.action === "miner" ? MINER_UNIT : faction.units.find((entry) => entry.id === card.dataset.unit);
       const unlock = Number(card.dataset.unlock);
       const locked = level < unlock;
       card.classList.toggle("is-locked", locked);
-      card.classList.toggle("is-disabled", !canDeploy || !unit || locked || resource < unit.cost || playerPopulation() + (populationCosts[unit?.id] || 0) > populationCap);
+      card.classList.toggle("is-disabled", !canDeploy || !unit || locked || resource < unit.cost || population + (populationCosts[unit?.id] || 0) > populationCap);
     });
     refs.buildGrid.querySelectorAll("[data-build]").forEach((card) => {
       const type = card.dataset.build;
@@ -3605,37 +3775,37 @@
         || (type !== "house" && blockedByPopulation);
       card.classList.toggle("is-disabled", blockedByContext);
       card.classList.toggle("is-locked", blockedByLevel);
-      if (def.unlock) card.dataset.unlock = String(def.unlock);
       card.setAttribute("aria-disabled", String(blockedByContext));
-      card.setAttribute("aria-label", `${def.name}\uff0c${def.cost} \u77ff\u77f3\uff0c${def.population} \u4eba\u53e3${def.unlock ? `\uff0c${def.unlock} \u7ea7\u89e3\u9501` : ""}`);
       card.classList.toggle("is-active", selectedBuild === type);
     });
     const coreStatus = canDeploy ? "\u5efa\u7b51\u5360\u4eba\u53e3" : "\u6838\u5fc3\u5931\u5b88";
-    refs.buildHint.textContent = selectedBuild === "wall"
+    setText(refs.buildHint, selectedBuild === "wall"
       ? "\u57ce\u5899\uff1a\u6309\u4f4f\u5e76\u62d6\u52a8\u7ed8\u5236"
       : selectedBuild === "banner"
         ? "\u65d7\u5e1c\u5854\uff1a\u5728\u5df1\u65b9\u56fd\u571f\u5185\u4efb\u610f\u63d2\u65d7"
-        : `\u6c11\u5c45 ${houseCount}\u5ea7  ${coreStatus}`;
+        : `\u6c11\u5c45 ${houseCount}\u5ea7  ${coreStatus}`);
     updateTerritoryBadge(faction);
-    refs.skillCharge.textContent = `${Math.floor(skillCharge)}%`;
+    setText(refs.skillCharge, `${Math.floor(skillCharge)}%`);
     refs.skillSweep.style.transform = `scaleX(${skillCharge / 100})`;
     const ready = skillCharge >= 100 && canDeploy;
-    refs.skillReadyLabel.textContent = ready ? "\u53ef\u4ee5\u91ca\u653e" : "\u5145\u80fd\u4e2d";
+    setText(refs.skillReadyLabel, ready ? "\u53ef\u4ee5\u91ca\u653e" : "\u5145\u80fd\u4e2d");
     refs.skillButton.classList.toggle("is-ready", ready);
     refs.skillButton.classList.toggle("is-disabled", !ready);
     refs.factionRail.querySelectorAll("[data-status]").forEach((row) => {
       const id = row.dataset.status;
       const core = cores.find((entry) => entry.faction === id);
       const value = Math.max(0, Math.ceil(core?.hp || 0));
-      row.querySelector("[data-core-hp]").textContent = value;
+      setText(row.querySelector("[data-core-hp]"), value);
       row.querySelector("[data-core-track]").style.width = `${(value / (core?.maxHp || 1600)) * 100}%`;
-      row.querySelector("[data-army-count]").textContent = units.filter((unit) => unit.faction === id).length;
+      setText(row.querySelector("[data-army-count]"), units.filter((unit) => unit.faction === id).length);
       row.classList.toggle("is-dead", !core?.active);
       row.classList.toggle("is-hit", Boolean(core?.hit > 0.46));
       row.classList.toggle("is-low", Boolean(core?.active && core.hp / core.maxHp <= 0.35));
     });
     const leader = cores.filter((core) => core.active).sort((a, b) => b.hp - a.hp)[0];
-    if (leader) refs.phaseLabel.textContent = leader.faction === playerFactionId ? "\u6211\u65b9\u4f18\u52bf" : "\u4e09\u65b9\u4ea4\u6218\u4e2d";
+    if (leader) setText(refs.phaseLabel, leader.faction === playerFactionId ? "\u6211\u65b9\u4f18\u52bf" : "\u4e09\u65b9\u4ea4\u6218\u4e2d");
+    setText(refs.timerValue, formatTime(elapsed));
+    publishDesktopHud();
   }
 
   function updateTerritoryBadge(faction) {
@@ -3643,7 +3813,11 @@
     const bannerCount = buildings.filter((building) => building.active && building.faction === faction.id && building.type === "banner").length;
     const percent = territoryControlPercent(faction.id);
     refs.territoryBadge.style.setProperty("--territory-color", faction.color);
-    refs.territoryBadge.innerHTML = `<i aria-hidden="true"></i><span>\u56fd\u571f \u00b7 ${faction.name}</span><strong>\u63a7\u5236 ${percent}%</strong><small>\u65d7\u5e1c\u5854 ${bannerCount}</small>`;
+    const key = `${faction.id}:${percent}:${bannerCount}`;
+    if (refs.territoryBadge.dataset.content !== key) {
+      refs.territoryBadge.innerHTML = `<i aria-hidden="true"></i><span>\u56fd\u571f \u00b7 ${faction.name}</span><strong>\u63a7\u5236 ${percent}%</strong><small>\u65d7\u5e1c\u5854 ${bannerCount}</small>`;
+      refs.territoryBadge.dataset.content = key;
+    }
     refs.territoryBadge.classList.toggle("is-visible", gameState === "playing");
   }
 
@@ -3668,7 +3842,6 @@
       updateBattlePressure(dt);
       updateCrisisOverlay(dt);
       updateConsole();
-      refs.timerValue.textContent = formatTime(elapsed);
       if (elapsed > 360) {
         const standing = cores.filter((core) => core.active).sort((a, b) => b.hp - a.hp);
         standing.slice(1).forEach((core) => {
@@ -3683,55 +3856,33 @@
     }
   }
 
-  function drawGround() {
-    const viewWidth = worldViewWidth();
-    const viewHeight = worldViewHeight();
-    const gradient = ctx.createLinearGradient(cameraX, cameraY, cameraX + viewWidth, cameraY + viewHeight);
+  function buildGroundLayer() {
+    groundLayer = document.createElement("canvas");
+    groundLayer.width = 3072;
+    groundLayer.height = Math.round(WORLD_HEIGHT * groundLayer.width / WORLD_WIDTH);
+    const ctx = groundLayer.getContext("2d", { alpha: false });
+    ctx.scale(groundLayer.width / WORLD_WIDTH, groundLayer.height / WORLD_HEIGHT);
+    const gradient = ctx.createLinearGradient(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     gradient.addColorStop(0, "#97aa79");
     gradient.addColorStop(0.48, "#7d9366");
     gradient.addColorStop(1, "#647d5e");
     ctx.fillStyle = gradient;
-    ctx.fillRect(cameraX, cameraY, viewWidth, viewHeight);
-    ctx.save();
-    const drift = (renderClock * 17) % 390;
-    for (let i = 0; i < 15; i += 1) {
-      const baseX = cameraX - 210 + ((i * 257 + drift) % (viewWidth + 420));
-      const baseY = cameraY + ((i * 173 + renderClock * 7) % (viewHeight + 120)) - 60;
-      ctx.globalAlpha = 0.05 + (i % 4) * 0.011;
-      ctx.fillStyle = i % 3 ? "#eadcb4" : "#c9d3ad";
-      ctx.beginPath();
-      ctx.ellipse(baseX, baseY, 38 + (i % 5) * 11, 2.2 + (i % 3) * 1.1, -0.06, 0, TAU);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 0.055 + battlePressure * 0.055;
-    ctx.fillStyle = "#c6b18e";
-    for (let i = 0; i < 5; i += 1) {
-      const hazeX = cameraX + ((i * 331 + pressureAtmosphereClock * 5) % (viewWidth + 260)) - 130;
-      const hazeY = cameraY + (i * 211 + renderClock * 2.2) % (viewHeight + 60) - 30;
-      ctx.beginPath();
-      ctx.ellipse(hazeX, hazeY, 95 + i * 15, 14 + i * 3, -0.04, 0, TAU);
-      ctx.fill();
-    }
-    ctx.restore();
+    ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
     ctx.save();
     ctx.globalAlpha = 0.11;
     ctx.strokeStyle = "#e2d6a5";
     ctx.lineWidth = 1;
     const gridStep = 96;
-    const startX = Math.floor(cameraX / gridStep) * gridStep;
-    const startY = Math.floor(cameraY / gridStep) * gridStep;
-    for (let x = startX; x <= cameraX + viewWidth + gridStep; x += gridStep) {
-      ctx.beginPath();
-      ctx.moveTo(x, cameraY);
-      ctx.lineTo(x, cameraY + viewHeight);
-      ctx.stroke();
+    ctx.beginPath();
+    for (let x = gridStep; x < WORLD_WIDTH; x += gridStep) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, WORLD_HEIGHT);
     }
-    for (let y = startY; y <= cameraY + viewHeight + gridStep; y += gridStep) {
-      ctx.beginPath();
-      ctx.moveTo(cameraX, y);
-      ctx.lineTo(cameraX + viewWidth, y);
-      ctx.stroke();
+    for (let y = gridStep; y < WORLD_HEIGHT; y += gridStep) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(WORLD_WIDTH, y);
     }
+    ctx.stroke();
     ctx.restore();
     ctx.save();
     ctx.globalAlpha = 0.17;
@@ -3746,10 +3897,9 @@
       ctx.stroke();
     }
     ctx.restore();
-    for (const item of scenery) {
+    for (const item of buildScenery()) {
       const x = item.x * WORLD_WIDTH;
       const y = item.y * WORLD_HEIGHT;
-      if (!visibleInViewport(x, y, 20)) continue;
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(item.rotation);
@@ -3794,6 +3944,41 @@
     ctx.restore();
   }
 
+  function drawGround() {
+    if (!groundLayer) buildGroundLayer();
+    const viewWidth = worldViewWidth();
+    const viewHeight = worldViewHeight();
+    const left = Math.max(0, Math.floor(cameraX) - 8);
+    const top = Math.max(0, Math.floor(cameraY) - 8);
+    const sourceWidth = Math.min(WORLD_WIDTH, Math.ceil(cameraX + viewWidth) + 8) - left;
+    const sourceHeight = Math.min(WORLD_HEIGHT, Math.ceil(cameraY + viewHeight) + 8) - top;
+    const sx = groundLayer.width / WORLD_WIDTH;
+    const sy = groundLayer.height / WORLD_HEIGHT;
+    ctx.drawImage(groundLayer, left * sx, top * sy, sourceWidth * sx, sourceHeight * sy,
+      left, top, sourceWidth, sourceHeight);
+    ctx.save();
+    const drift = (renderClock * 17) % 390;
+    for (let i = 0; i < 15; i += 1) {
+      const baseX = cameraX - 210 + ((i * 257 + drift) % (viewWidth + 420));
+      const baseY = cameraY + ((i * 173 + renderClock * 7) % (viewHeight + 120)) - 60;
+      ctx.globalAlpha = 0.05 + (i % 4) * 0.011;
+      ctx.fillStyle = i % 3 ? "#eadcb4" : "#c9d3ad";
+      ctx.beginPath();
+      ctx.ellipse(baseX, baseY, 38 + (i % 5) * 11, 2.2 + (i % 3) * 1.1, -0.06, 0, TAU);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 0.055 + battlePressure * 0.055;
+    ctx.fillStyle = "#c6b18e";
+    for (let i = 0; i < 5; i += 1) {
+      const hazeX = cameraX + ((i * 331 + pressureAtmosphereClock * 5) % (viewWidth + 260)) - 130;
+      const hazeY = cameraY + (i * 211 + renderClock * 2.2) % (viewHeight + 60) - 30;
+      ctx.beginPath();
+      ctx.ellipse(hazeX, hazeY, 95 + i * 15, 14 + i * 3, -0.04, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawBattleAtmosphere() {
     if (!cores.length || gameState === "start") return;
     const home = cores.find((core) => core.faction === playerFactionId);
@@ -3823,32 +4008,36 @@
     ctx.restore();
   }
 
-  function drawTerritories() {
-    if (!cores.length) return;
-    ctx.save();
-    const control = territoryAnalysis();
-    const step = TERRITORY_CONTROL_STEP;
-    const leftColumn = Math.max(0, Math.floor(cameraX / step) - 1);
-    const rightColumn = Math.ceil((cameraX + worldViewWidth()) / step) + 1;
-    const topRow = Math.max(0, Math.floor(cameraY / step) - 1);
-    const bottomRow = Math.ceil((cameraY + worldViewHeight()) / step) + 1;
-    for (let row = topRow; row <= bottomRow; row += 1) {
-      for (let column = leftColumn; column <= rightColumn; column += 1) {
-        const owner = control.ownerAt.get(`${column},${row}`);
-        if (!owner) continue;
-        const x = column * step + step / 2;
-        const y = row * step + step / 2;
-        ctx.fillStyle = rgba(COLORS[owner].main, 0.105);
-        ctx.fillRect(column * step, row * step, step + 0.5, step + 0.5);
-        if ((column + row) % 3 === 0) {
-          ctx.strokeStyle = rgba(COLORS[owner].light, 0.028);
-          ctx.lineWidth = 1;
-          ctx.strokeRect(column * step + 0.5, row * step + 0.5, step - 1, step - 1);
-        }
-      }
+  function paintTerritoryCells(control) {
+    const cell = TERRITORY_CONTROL_STEP;
+    const columns = Math.ceil(WORLD_WIDTH / cell);
+    const rows = Math.ceil(WORLD_HEIGHT / cell);
+    territoryLayer ||= document.createElement("canvas");
+    if (territoryLayer.width !== columns || territoryLayer.height !== rows) {
+      territoryLayer.width = columns;
+      territoryLayer.height = rows;
     }
+    const layerCtx = territoryLayer.getContext("2d");
+    layerCtx.clearRect(0, 0, columns, rows);
+    for (const [key, owner] of control.ownerAt) {
+      const [column, row] = key.split(",").map(Number);
+      layerCtx.fillStyle = COLORS[owner].main;
+      layerCtx.fillRect(column, row, 1, 1);
+    }
+    paintedTerritory = control;
+    nextMinimapPaint = 0;
+  }
+
+  function drawTerritories(control) {
+    if (paintedTerritory !== control) paintTerritoryCells(control);
+    ctx.save();
+    ctx.globalAlpha = 0.105;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(territoryLayer, 0, 0, territoryLayer.width * TERRITORY_CONTROL_STEP,
+      territoryLayer.height * TERRITORY_CONTROL_STEP);
+    ctx.restore();
     for (const faction of factions) {
-      const circles = territoryCircles(faction.id);
+      const circles = control.factionCircles[factionIndex[faction.id]];
       if (!circles.length) continue;
       const color = COLORS[faction.id];
       ctx.save();
@@ -3879,10 +4068,10 @@
       }
       ctx.restore();
     }
-    ctx.restore();
   }
 
   function drawCore(core) {
+    if (!visibleInViewport(core.x, core.y, core.radius + 52)) return;
     const faction = factionById[core.faction];
     const color = COLORS[core.faction];
     const scale = core.active ? 1 + Math.sin(core.pulse) * 0.04 : 1;
@@ -3952,6 +4141,7 @@
   }
 
   function drawUnit(unit) {
+    if (unit.dead || !visibleInViewport(unit.x, unit.y, 45)) return;
     const color = COLORS[unit.faction];
     const faction = factionById[unit.faction];
     const bob = Math.sin(unit.bob) * 1.2;
@@ -4055,6 +4245,7 @@
   }
 
   function drawShot(shot) {
+    if (!visibleInViewport(shot.x, shot.y, 96)) return;
     ctx.save();
     if (!shot.visualOnly) {
       for (let i = 0; i < shot.trail.length; i += 1) {
@@ -4080,6 +4271,7 @@
 
   function drawEffects() {
     for (const effect of effects) {
+      if (effect.type !== "void" && !visibleInViewport(effect.x, effect.y, Math.max(180, (effect.radius || 0) + 48))) continue;
       const progress = 1 - effect.life / effect.maxLife;
       ctx.save();
       if (effect.type === "text") {
@@ -4173,6 +4365,7 @@
       ctx.restore();
     }
     for (const particle of particles) {
+      if (!visibleInViewport(particle.x, particle.y, 12)) continue;
       ctx.save();
       ctx.globalAlpha = clamp(particle.life / particle.maxLife, 0, 1);
       ctx.fillStyle = particle.color;
@@ -4207,7 +4400,8 @@
 
   function drawDemolishPreview() {
     if (!demolishMode || gameState !== "playing" || !playerFactionId) return;
-    const point = { x: pointerState.worldX, y: pointerState.worldY };
+    const point = previewPoint();
+    if (!point) return;
     const target = demolitionTargetAt(point);
     if (!target) return;
     ctx.save();
@@ -4543,8 +4737,8 @@
     if (!selectedBuild || selectedBuild === "wall" || gameState !== "playing" || !playerFactionId) return;
     const def = BUILDING_TYPES[selectedBuild];
     if (!def) return;
-    const point = { x: pointerState.worldX, y: pointerState.worldY };
-    if (!visibleInViewport(point.x, point.y, 80)) return;
+    const point = previewPoint();
+    if (!point) return;
     const check = canPlaceBuilding(selectedBuild, point.x, point.y);
     const color = check.ok ? COLORS[playerFactionId].light : "#e0785e";
     const territoryRange = selectedBuild === "banner" ? TERRITORY_BANNER_RADIUS : def.radius + 18;
@@ -4577,6 +4771,37 @@
     ctx.fillText(check.ok ? def.name : check.reason, point.x, point.y - def.radius - 13);
   }
 
+  function drawBattleHover() {
+    const hovering = hoverPointer && hoverPointer.x < width && hoverPointer.y < height
+      && pointerState.id === null && !pinchState.active && gameState === "playing";
+    const point = hovering ? screenToWorld(hoverPointer.x, hoverPointer.y) : null;
+    const target = point && !selectedBuild && !demolishMode
+      ? cores.find((core) => core.active && distance(core, point) <= core.radius + 8)
+        || unitHitAt(point) || buildingHitAt(point, false)
+      : null;
+    canvas.classList.toggle("is-targeting", Boolean(gameState === "playing" && (selectedBuild
+      || (target?.kind === "core" && target.faction !== playerFactionId))));
+    const tip = refs.battleHover;
+    tip.hidden = !target;
+    if (!target) return;
+    const name = target.kind === "core" ? "\u6838\u5fc3"
+      : target.kind === "unit" ? target.name : BUILDING_TYPES[target.type].name;
+    setText(tip, `${factionById[target.faction].name} \u00b7 ${name}  ${Math.ceil(target.hp)}/${target.maxHp}`);
+    tip.style.left = `${clamp(hoverPointer.x + 14, 6, width - 196)}px`;
+    tip.style.top = `${clamp(hoverPointer.y + 16, 6, height - 51)}px`;
+    tip.dataset.kind = target.kind;
+
+    const at = target.type === "wall" ? wallClosestPoint(target, point) : target;
+    const radius = target.type === "wall" ? 15 : (target.radius || 15 * (target.scale || 1)) + 5;
+    ctx.save();
+    ctx.strokeStyle = COLORS[target.faction].light;
+    ctx.lineWidth = 1.6 / cameraZoom;
+    ctx.beginPath();
+    ctx.arc(at.x, at.y, radius, 0, TAU);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawResourceNode(node) {
     if (!visibleInViewport(node.x, node.y, 60)) return;
     ctx.save();
@@ -4607,15 +4832,20 @@
     ctx.restore();
   }
 
-  function draw(dt) {
+  function draw(dt, timestamp = performance.now()) {
     renderClock += dt;
     ctx.save();
+    if (shake > 0 || worldViewWidth() > WORLD_WIDTH || worldViewHeight() > WORLD_HEIGHT) {
+      ctx.fillStyle = "#71865e";
+      ctx.fillRect(0, 0, width, height);
+    }
     if (shake > 0) ctx.translate(random(-shake * 3, shake * 3), random(-shake * 3, shake * 3));
-    ctx.translate(-cameraX, -cameraY);
     ctx.scale(cameraZoom, cameraZoom);
+    ctx.translate(-cameraX, -cameraY);
     drawGround();
     if (cores.length) {
-      drawTerritories();
+      const control = territoryAnalysis();
+      drawTerritories(control);
       resourceNodes.forEach(drawResourceNode);
       drawBuildingPreview();
       buildings.forEach(drawBuilding);
@@ -4626,8 +4856,8 @@
       units.forEach(drawUnit);
       shots.forEach(drawShot);
       drawEffects();
-      updateMinimap();
-      drawCameraHud();
+      drawBattleHover();
+      updateMinimap(timestamp, control);
     } else {
       ctx.fillStyle = "rgba(244, 238, 215, 0.7)";
       ctx.textAlign = "center";
@@ -4637,34 +4867,18 @@
     ctx.restore();
     drawBattleAtmosphere();
     renderedCameraRevision = cameraRevision;
-  }
-
-  function drawCameraHud() {
-    ctx.save();
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "rgba(15, 21, 15, .64)";
-    ctx.strokeStyle = "rgba(239, 229, 201, .2)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.roundRect(width - 172, height - 55, 156, 22, 4);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "rgba(241, 235, 216, .78)";
-    ctx.font = '700 9px "Microsoft YaHei UI", sans-serif';
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    const zoomLabel = cameraZoom > 1.02 ? "\u653e\u5927" : cameraZoom < 0.88 ? "\u7f29\u5c0f" : "\u89c6\u91ce";
-    ctx.fillText(`\u6218\u573a  ${Math.round(cameraX / 22)} : ${Math.round(cameraY / 22)}  \u00b7  \u00d7${cameraZoom.toFixed(2)} ${zoomLabel}`, width - 94, height - 44);
-    ctx.restore();
+    redrawRequested = false;
   }
 
   function frame(timestamp) {
     requestAnimationFrame(frame);
-    const dt = Math.min(0.05, (timestamp - lastFrame) / 1000 || 0.016);
+    const dt = clamp((timestamp - lastFrame) / 1000, 0, 0.05);
     lastFrame = timestamp;
     try {
+      if (resizeRequested) resizeCanvas();
+      const wasMoving = gameState === "playing" || (gameState === "ended" && (shake > 0 || effects.length || particles.length));
       update(dt);
-      draw(dt);
+      if (wasMoving || redrawRequested || cameraRevision !== renderedCameraRevision) draw(dt, timestamp);
     } catch (error) {
       if (!renderErrorLogged) {
         renderErrorLogged = true;
@@ -4681,22 +4895,18 @@
     canvas.addEventListener("pointerdown", beginCameraDrag);
     canvas.addEventListener("pointermove", moveCameraDrag);
     canvas.addEventListener("pointerup", endCameraDrag);
-    canvas.addEventListener("mousedown", (event) => {
-      if (event.button !== 0) event.preventDefault();
+    canvas.addEventListener("pointerleave", clearHover);
+    canvas.addEventListener("wheel", zoomWithWheel, { passive: false });
+    canvas.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      cancelPlacement();
     });
-    canvas.addEventListener("mousemove", (event) => {
-      if ((event.buttons & 2) !== 0) event.preventDefault();
-    });
-    canvas.addEventListener("mouseup", (event) => {
-      if (event.button !== 0) event.preventDefault();
-    });
-    canvas.addEventListener("contextmenu", (event) => event.preventDefault());
     canvas.addEventListener("auxclick", (event) => {
       if (event.button !== 0) event.preventDefault();
     });
     canvas.addEventListener("pointercancel", (event) => cancelCameraDrag(event.pointerId));
     canvas.addEventListener("lostpointercapture", (event) => {
-      if (pointerState.id === event.pointerId) pointerState.id = null;
+      if (activePointers.has(event.pointerId)) cancelCameraDrag(event.pointerId);
     });
     refs.demolishButton.addEventListener("click", toggleDemolishMode);
     if (!("PointerEvent" in window)) {
@@ -4738,7 +4948,6 @@
             .sort((a, b) => distance(a, factionById[playerFactionId].spawn) - distance(b, factionById[playerFactionId].spawn))[0];
           if (target) centerCameraOn({ x: target.x / WORLD_WIDTH, y: target.y / WORLD_HEIGHT });
         }
-        updateMinimap();
       });
     });
     document.addEventListener("contextmenu", (event) => event.preventDefault());
@@ -4748,12 +4957,13 @@
       refs.muteButton.setAttribute("aria-label", muted ? "\u6253\u5f00\u58f0\u97f3" : "\u9759\u97f3");
       refs.muteButton.setAttribute("title", muted ? "\u6253\u5f00\u58f0\u97f3" : "\u9759\u97f3");
       renderIcons(refs.muteButton);
+      publishDesktopHud();
       if (!muted) tone(440, 0.06, "triangle", 0.02);
     });
     refs.resetOrderButton.addEventListener("click", () => clearOrder(true));
     window.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
-        if (gameState === "playing") pauseGame();
+        if (gameState === "playing" && !cancelPlacement()) pauseGame();
         else if (gameState === "paused") resumeGame();
       } else if (keys[event.key] !== undefined && gameState === "playing") {
         deployPlayerUnit(factionById[playerFactionId].units[keys[event.key]].id);
@@ -4762,29 +4972,24 @@
         triggerSkill();
       }
     });
-    window.addEventListener("resize", () => {
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        if (cores.length) {
-          const center = screenToWorld(width / 2, height / 2);
-          resizeCanvas();
-          centerCameraOn({ x: center.x / WORLD_WIDTH, y: center.y / WORLD_HEIGHT });
-        } else {
-          resizeCanvas();
-        }
-      }, 100);
-    });
+    const requestResize = () => { resizeRequested = true; };
+    if ("ResizeObserver" in window) new ResizeObserver(requestResize).observe(refs.stage);
+    window.addEventListener("resize", requestResize);
     window.addEventListener("blur", () => {
+      clearHover();
       cancelCameraDrag();
       cancelMinimapDrag();
     });
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
+        clearHover();
         cancelCameraDrag();
         cancelMinimapDrag();
         if (gameState === "playing") pauseGame();
       }
     });
+    window.addEventListener("corebattle:desktop-ready", connectDesktop);
+    connectDesktop();
     renderIcons();
   }
 
@@ -4793,6 +4998,7 @@
   selectDifficulty(selectedDifficultyId);
   bindEvents();
   resizeCanvas();
+  draw(0);
   lastFrame = performance.now();
   requestAnimationFrame(frame);
 
