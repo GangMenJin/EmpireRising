@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121510">
+  <title>&#x809B;&#x95E8;&#x7D27;&#xFF1A;&#x5E1D;&#x56FD;&#x5D1B;&#x8D77;</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css?v=20261207-12">
+  <script src="lucide.min.js?v=20261203-4"></script>
+  <script src="game.js?v=20261207-12" defer></script>
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true"><i data-lucide="triangle"></i></div>
+        <div>
+          <p class="brand-kicker">EMPIRE RISING</p>
+          <h1>&#x809B;&#x95E8;&#x7D27;&#xFF1A;&#x5E1D;&#x56FD;&#x5D1B;&#x8D77;</h1>
+        </div>
+      </div>
+
+      <div class="battle-clock" id="battleClock">
+        <span id="phaseLabel">&#x5907;&#x6218;&#x4E2D;</span>
+        <strong id="timerValue">--:--</strong>
+      </div>
+
+      <div class="top-actions">
+        <button class="icon-button" id="muteButton" type="button" aria-label="&#x9759;&#x97F3;" title="&#x9759;&#x97F3;">
+          <i data-lucide="volume-2"></i>
+        </button>
+        <button class="icon-button" id="pauseButton" type="button" aria-label="&#x6682;&#x505C;" title="&#x6682;&#x505C;">
+          <i data-lucide="pause"></i>
+        </button>
+        <button class="icon-button" id="restartButton" type="button" aria-label="&#x91CD;&#x65B0;&#x5F00;&#x59CB;" title="&#x91CD;&#x65B0;&#x5F00;&#x59CB;">
+          <i data-lucide="rotate-ccw"></i>
+        </button>
+      </div>
+    </header>
+
+    <main class="battle-stage" id="battleStage">
+      <canvas id="gameCanvas" aria-label="&#x4E09;&#x65B9;&#x5B9E;&#x65F6;&#x6218;&#x573A;"></canvas>
+      <div class="crisis-overlay" id="crisisOverlay" aria-hidden="true"></div>
+      <div class="canvas-vignette" aria-hidden="true"></div>
+
+      <section class="faction-rail" id="factionRail" aria-label="&#x9635;&#x8425;&#x6838;&#x5FC3;&#x72B6;&#x6001;"></section>
+      <div class="live-feed" id="liveFeed" aria-live="polite"></div>
+
+      <div class="minimap-shell" id="minimapShell" aria-label="&#x6218;&#x573A;&#x5C0F;&#x5730;&#x56FE;">
+        <canvas id="miniMap" width="180" height="108"></canvas>
+        <i id="minimapViewport"></i>
+        <span><i data-lucide="move"></i>&#x53CC;&#x6307;&#x7F29;&#x653E;&#xFF0C;&#x5355;&#x6307;&#x62D6;&#x52A8;&#x6216;&#x5C0F;&#x5730;&#x56FE;&#x79FB;&#x52A8;&#x89C6;&#x89D2;</span>
+      </div>
+      <div class="camera-controls" aria-label="&#x76F8;&#x673A;&#x5FEB;&#x6377;&#x63A7;&#x5236;">
+        <button type="button" data-camera="base" title="&#x56DE;&#x5230;&#x57FA;&#x5730;"><i data-lucide="home"></i></button>
+        <button type="button" data-camera="center" title="&#x8DF3;&#x5230;&#x6218;&#x573A;&#x4E2D;&#x5FC3;"><i data-lucide="locate-fixed"></i></button>
+        <button type="button" data-camera="enemy" title="&#x8DF3;&#x5230;&#x6700;&#x8FD1;&#x654C;&#x65B9;&#x6838;&#x5FC3;"><i data-lucide="crosshair"></i></button>
+      </div>
+
+      <div class="order-readout" id="orderReadout">
+        <i data-lucide="crosshair"></i>
+        <span><small>&#x6211;&#x65B9;&#x6307;&#x4EE4;</small><strong id="orderValue">&#x81EA;&#x7531;&#x8FCE;&#x6218;</strong></span>
+        <button class="order-reset" id="resetOrderButton" type="button" aria-label="&#x6E05;&#x9664;&#x6218;&#x672F;&#x6307;&#x4EE4;" title="&#x6E05;&#x9664;&#x6218;&#x672F;&#x6307;&#x4EE4;">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <div class="territory-badge" id="territoryBadge" aria-live="polite"></div>
+
+      <div class="battle-callout" id="battleCallout" aria-live="assertive"></div>
+      <div class="countdown" id="countdown" aria-live="assertive"></div>
+    </main>
+
+    <section class="command-deck" aria-label="&#x4F5C;&#x6218;&#x63A7;&#x5236;&#x53F0;">
+      <div class="resource-panel">
+        <div class="resource-main">
+          <span class="resource-icon"><i data-lucide="gem"></i></span>
+          <span><small>&#x77FF;&#x77F3;</small><strong id="resourceValue">0</strong></span>
+          <span class="income-tag" id="incomeValue">+0/s</span>
+        </div>
+        <div class="level-row">
+          <span><small>&#x57FA;&#x5730;&#x7B49;&#x7EA7;</small><b id="levelValue">LV.1</b></span>
+          <div class="level-track"><i id="levelFill"></i></div>
+          <button class="level-button" id="levelButton" type="button">
+            <i data-lucide="arrow-up-circle"></i>
+            <span id="levelCost">&#x5347;&#x7EA7; 210</span>
+          </button>
+        </div>
+        <div class="population-meter">
+          <span><i data-lucide="users-round"></i><b id="populationValue">0/15</b></span>
+          <div class="pop-track"><i id="populationFill"></i></div>
+        </div>
+      </div>
+
+      <div class="army-panel">
+        <div class="panel-label">
+          <span>&#x6218;&#x7EBF;&#x7F16;&#x961F;</span>
+          <small id="playerFactionLabel">&#x672A;&#x9009;&#x62E9;</small>
+        </div>
+        <div class="unit-grid" id="unitGrid"></div>
+      </div>
+
+      <div class="skill-panel">
+        <div class="panel-label">
+          <span>&#x9635;&#x8425;&#x7EDD;&#x6280;</span>
+          <small id="skillReadyLabel">&#x5145;&#x80FD;&#x4E2D;</small>
+        </div>
+        <button class="skill-button" id="skillButton" type="button">
+          <span class="skill-icon"><i data-lucide="sparkles"></i></span>
+          <span class="skill-copy">
+            <strong id="skillName">&#x9009;&#x62E9;&#x9635;&#x8425;</strong>
+            <small id="skillDescription">&#x7EDD;&#x6280;&#x5C06;&#x5728;&#x6218;&#x573A;&#x4E0A;&#x751F;&#x6548;</small>
+          </span>
+          <span class="skill-charge" id="skillCharge">0%</span>
+          <i class="skill-sweep" id="skillSweep" aria-hidden="true"></i>
+        </button>
+        <div class="build-panel">
+          <div class="build-heading">
+            <span><i data-lucide="hammer"></i>&#x5EFA;&#x9020;</span>
+            <small id="buildHint">&#x9009;&#x62E9;&#x5EFA;&#x7B51;&#x540E;&#x70B9;&#x51FB;&#x5730;&#x9762;</small>
+            <button class="demolish-toggle" id="demolishButton" type="button" aria-label="&#x81EA;&#x7531;&#x62C6;&#x9664;&#x5EFA;&#x7B51;" title="&#x81EA;&#x7531;&#x62C6;&#x9664;&#x5EFA;&#x7B51;">
+              <i data-lucide="trash-2"></i><span>&#x62C6;&#x9664;</span>
+            </button>
+          </div>
+          <div class="build-grid" id="buildGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="placement-hint" id="placementHint"></div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <section class="modal-screen start-screen is-open" id="startScreen" aria-labelledby="startTitle">
+      <div class="start-backdrop" aria-hidden="true"></div>
+      <div class="start-content">
+        <div class="start-heading">
+          <p class="eyebrow">THREE EMPIRES. ONE CONTINENT.</p>
+          <h2 id="startTitle">&#x809B;&#x95E8;&#x7D27;&#xFF1A;&#x5E1D;&#x56FD;&#x5D1B;&#x8D77;</h2>
+          <p>&#x5EFA;&#x65D7;&#x5E1C;&#x5854;&#x6269;&#x5F20;&#x56FD;&#x571F;&#xFF0C;&#x5728;&#x4E94;&#x500D;&#x6218;&#x573A;&#x4E0A;&#x5B88;&#x4F4F;&#x6838;&#x5FC3;&#x3002;</p>
+        </div>
+        <div class="faction-select" id="factionSelect"></div>
+        <div class="difficulty-panel">
+          <div class="difficulty-heading">
+            <span><i data-lucide="settings-2"></i><b>&#x5939;&#x7D27;&#x7A0B;&#x5EA6;</b></span>
+            <small id="difficultyDescription">&#x6807;&#x51C6;&#x5939;&#x7D27;</small>
+          </div>
+          <div class="difficulty-select" id="difficultySelect" role="radiogroup" aria-label="&#x5939;&#x7D27;&#x7A0B;&#x5EA6;"></div>
+        </div>
+        <div class="start-footer">
+          <div class="selected-brief">
+            <span class="brief-mark" id="briefMark"><i data-lucide="shield"></i></span>
+            <span><small>&#x51FA;&#x6218;&#x9635;&#x8425;</small><strong id="selectedFactionName">&#x809B;&#x95E8;&#x7D27;</strong></span>
+            <span class="brief-divider"></span>
+            <span><small>&#x7EDD;&#x6280;</small><strong id="selectedSkillName">&#x94C1;&#x5E55;&#x964D;&#x4E34;</strong></span>
+            <span class="brief-divider"></span>
+            <span class="brief-difficulty"><small>&#x5939;&#x7D27;&#x7A0B;&#x5EA6;</small><strong id="selectedDifficultyName">&#x6807;&#x51C6;&#x5939;&#x7D27;</strong></span>
+          </div>
+          <button class="deploy-button" id="deployButton" type="button">
+            <span>&#x8FDB;&#x5165;&#x6218;&#x573A;</span>
+            <i data-lucide="chevrons-right"></i>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="modal-screen pause-screen" id="pauseScreen" aria-labelledby="pauseTitle">
+      <div class="compact-modal">
+        <span class="modal-icon"><i data-lucide="pause"></i></span>
+          <p class="eyebrow">EMPIRE ON HOLD</p>
+        <h2 id="pauseTitle">&#x6218;&#x573A;&#x6682;&#x505C;</h2>
+        <p>&#x4E09;&#x65B9;&#x6218;&#x7EBF;&#x5DF2;&#x51BB;&#x7ED3;&#x3002;</p>
+        <button class="primary-button" id="resumeButton" type="button">
+          <i data-lucide="play"></i><span>&#x7EE7;&#x7EED;&#x6218;&#x6597;</span>
+        </button>
+        <button class="text-button" id="pauseRestartButton" type="button">&#x8FD4;&#x56DE;&#x9635;&#x8425;&#x9009;&#x62E9;</button>
+      </div>
+    </section>
+
+    <section class="modal-screen end-screen" id="endScreen" aria-labelledby="endTitle">
+      <div class="end-content">
+        <div class="result-emblem" id="resultEmblem"><i data-lucide="trophy"></i></div>
+        <div class="result-copy">
+          <p class="eyebrow" id="endEyebrow">BATTLE COMPLETE</p>
+          <h2 id="endTitle">&#x8FB9;&#x533A;&#x5931;&#x5B88;</h2>
+          <p id="endMessage">&#x6838;&#x5FC3;&#x5DF2;&#x88AB;&#x6467;&#x6BC1;&#x3002;</p>
+          <div class="result-stats">
+            <div><small>&#x51FB;&#x5012;</small><strong id="statKills">0</strong></div>
+            <div><small>&#x6D3E;&#x5175;</small><strong id="statDeployments">0</strong></div>
+            <div><small>&#x4F24;&#x5BB3;</small><strong id="statDamage">0</strong></div>
+            <div><small>&#x7528;&#x65F6;</small><strong id="statTime">00:00</strong></div>
+          </div>
+        </div>
+        <button class="deploy-button" id="playAgainButton" type="button">
+          <span>&#x518D;&#x6218;&#x4E00;&#x573A;</span>
+          <i data-lucide="rotate-ccw"></i>
+        </button>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+/.venv/
+/.gpu_compositing_disabled
+/node_modules/
+/test-results/
+/playwright-report/
+/preview-*.png
