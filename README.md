@@ -23,10 +23,11 @@ The desktop build uses GPU acceleration when supported. Pass `--software` to sel
 software rendering or `--enable-gpu` to try GPU rendering with Chromium's blocklist bypassed.
 A startup renderer failure falls back to software for that launch only.
 
-Open `docs/game.html` in a browser to play without Python. On the desktop, the status
-and placement bars appear in separate windows during battle and follow the main window
-when it is minimized or restored. Press `P` to pause or resume. `Esc` cancels an armed
-placement first. The start and pause screens include the full control guide.
+Open `docs/game.html` in a browser to play without Python. On the desktop, the start
+window closes on deployment and reopens when returning to faction selection. The status
+and placement bars follow the battlefield when it is minimized or restored. Press `P`
+to pause or resume. `Esc` cancels an armed placement first. The start and pause screens
+include the full control guide, and only the start screen can show scrollbars.
 
 ## Publish to GitHub Pages
 

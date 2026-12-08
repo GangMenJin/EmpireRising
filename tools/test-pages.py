@@ -57,6 +57,8 @@ def test(browser, root_url):
             play.click()
         assert navigation.value.status == 200 and navigation.value.request.redirected_from is None
         assert page.url == f"{root_url}/game"
+        expect(page.locator("#startScreen")).to_have_css("overflow-y", "auto")
+        expect(page.locator("#startScreen")).to_have_css("scrollbar-width", "auto")
         if name != "desktop":
             assert page.locator(".faction-card").first.evaluate("""card => {
                 const icon = card.querySelector(".faction-emblem").getBoundingClientRect();
@@ -85,6 +87,15 @@ def test(browser, root_url):
                 return parseFloat(getComputedStyle(element).borderTopLeftRadius) >= height / 2 &&
                     width > 2 * height && left >= 0 && right <= innerWidth;
             }"""), "Battle notice did not render as a capsule"
+        page.locator("#pauseButton").click()
+        pause = page.locator("#pauseScreen")
+        expect(pause).to_be_visible()
+        expect(pause).to_have_css("scrollbar-width", "none")
+        page.locator("#pauseScreen .control-guide summary").click()
+        assert pause.evaluate("""screen => screen.clientWidth === innerWidth &&
+            screen.querySelector('#pauseRestartButton').getBoundingClientRect().bottom <= innerHeight""")
+        page.locator("#resumeButton").click()
+        expect(pause).to_be_hidden()
         assert not problems, problems
         page.close()
 

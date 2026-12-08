@@ -86,21 +86,29 @@ def test_window_controls(window, *, tool=True, titled=True):
 
 def test(window, server):
     view = window.view
+    menu = window.start_window
     top, deck = window.panels
     pause = window.pause_window
     accelerated = QWebEngineSettings.WebAttribute.Accelerated2dCanvasEnabled
+    scrollbars = QWebEngineSettings.WebAttribute.ShowScrollBars
     assert view.page().settings().testAttribute(accelerated) == (GPU_MODE != "software")
     wait_for(lambda: all(panel.ready for panel in window.html_windows.values()), "HTML windows did not mount")
     assert js(view, "Boolean(window.__coreBattle && document.documentElement.dataset.desktopShell)")
     assert view.url().path() == "/game" and all(panel.url().path() == "/desktop-panel"
                                                for panel in window.html_windows.values())
+    assert menu.isVisible() and not window.isVisible() and view.window() is menu
+    assert menu.isWindow() and menu.parentWidget() is None
     assert not top.isVisible() and not deck.isVisible() and not pause.isVisible()
     assert js(view, "!!document.querySelector('#startScreen .control-guide svg')")
-    assert not window.windowIcon().isNull()
-    assert window.windowFlags() & Qt.WindowType.WindowTitleHint
-    assert window.windowHandle().frameMargins().top() > 0
-    menu_size = window.frameSize()
-    save("start", window)
+    assert view.settings().testAttribute(scrollbars)
+    assert js(view, "getComputedStyle(document.querySelector('#startScreen')).overflowY === 'auto'")
+    assert all(not panel.settings().testAttribute(scrollbars) for panel in window.html_windows.values())
+    for host in (menu, window):
+        assert not host.windowIcon().isNull()
+        assert host.windowFlags() & Qt.WindowType.WindowTitleHint
+        assert host.windowHandle().frameMargins().top() > 0
+    menu_size = menu.frameSize()
+    save("start", menu)
 
     try:
         urlopen(f"http://127.0.0.1:{server.port}/.git/config", timeout=3).close()
@@ -112,6 +120,8 @@ def test(window, server):
     click(view, "#deployButton")
     wait_for(lambda: window.phase == "playing" and all(panel.isVisible() for panel in window.panels),
              "Combat windows did not show")
+    assert not menu.isVisible() and menu.centralWidget() is None and view.window() is window
+    assert not view.settings().testAttribute(scrollbars)
     wait_for(lambda: window.resize_animation.state() == window.resize_animation.State.Stopped
              and window.frameGeometry() == window.frame_target and window.frameSize() != menu_size,
              "The battlefield did not settle after deployment")
@@ -172,13 +182,42 @@ def test(window, server):
     notice_rect = first.frameGeometry()
     save("notice", first)
 
+    pause_frames = []
+    window.pause_animation.valueChanged.connect(lambda _: pause_frames.append(pause.frameGeometry()))
+
+    def assert_pause_motion(*, growing):
+        wait_for(lambda: len({frame.height() for frame in pause_frames}) >= 3, "Pause window did not animate")
+        wait_for(lambda: window.pause_animation.state() == window.pause_animation.State.Stopped,
+                 "Pause window did not settle")
+        assert (pause_frames[0].height() < pause_frames[-1].height()) == growing, pause_frames
+        assert all((frame.center() - area.center()).manhattanLength() <= 3 for frame in pause_frames)
+        pause_frames.clear()
+
+    for animation in (window.pause_animation, window.resize_animation):
+        assert animation.duration() >= 320
+        assert animation.easingCurve().type() == QEasingCurve.Type.OutCubic
+        assert animation.easingCurve().valueForProgress(0.25) > 0.25
+
     QTest.keyClick(deck.focusProxy() or deck, Qt.Key.Key_P)
     wait_for(lambda: pause.isVisible() and window.phase == "paused", "Pause shortcut in the HTML deck did not work")
     assert not window.isVisible() and not top.isVisible() and not deck.isVisible() and not first.isVisible()
     test_window_controls(pause, tool=False)
+    assert_pause_motion(growing=True)
     assert pause.frameSize().width() <= 430 and pause.frameSize().height() < menu_size.height()
     assert (pause.frameGeometry().center() - area.center()).manhattanLength() <= 2
     paused_time = state("elapsed")
+
+    click(pause, ".control-guide summary")
+    assert_pause_motion(growing=True)
+    assert js(pause, """(() => {
+        const screen = document.querySelector('#pauseScreen');
+        const button = document.querySelector('#pauseRestartButton');
+        return screen.querySelector('details').open && getComputedStyle(screen).scrollbarWidth === 'none' &&
+            button.getBoundingClientRect().bottom <= innerHeight;
+    })()""")
+    save("pause-controls", pause)
+    click(pause, ".control-guide summary")
+    assert_pause_motion(growing=False)
     QTest.qWait(1150)
     assert state("elapsed") == paused_time
     save("pause", pause)
@@ -186,6 +225,10 @@ def test(window, server):
     wait_for(lambda: js(pause, "!!document.querySelector('[data-sound-toggle] svg.lucide-volume-x')"),
              "Pause sound control did not update")
     click(pause, "#resumeButton")
+    wait_for(lambda: window.pause_closing, "Pause window skipped its closing animation")
+    assert not window.isVisible() and not deck.isVisible()
+    assert state("elapsed") == paused_time
+    assert_pause_motion(growing=False)
     wait_for(lambda: window.isVisible() and deck.isVisible() and not pause.isVisible(), "Controls did not restore")
     assert first.isVisible() and first.frameGeometry() == notice_rect
     assert state("elapsed") - paused_time < 0.8
@@ -203,10 +246,16 @@ def test(window, server):
              and window.resize_animation.state() == window.resize_animation.State.Stopped,
              "The restored battlefield did not settle")
 
-    image = view.grab().toImage()
-    colors = {image.pixel(x * image.width() // 9, y * image.height() // 7)
-              for x in range(1, 9) for y in range(1, 7)}
-    assert len(colors) > 8 and not window.software_fallback, "Battlefield rendered blank"
+    def battlefield_colors():
+        image = view.grab().toImage()
+        if image.isNull():
+            return None
+        colors = {image.pixel(x * image.width() // 9, y * image.height() // 7)
+                  for x in range(1, 9) for y in range(1, 7)}
+        return colors if len(colors) > 8 else None
+
+    colors = wait_for(battlefield_colors, "The restored battlefield did not paint", timeout=3000)
+    assert not window.software_fallback
     save("battlefield", window)
 
     window.notices.clear()
@@ -247,10 +296,13 @@ def test(window, server):
     assert stationary.frameGeometry() == notice_rect
 
     QTest.keyClick(host, Qt.Key.Key_Escape)
-    wait_for(lambda: pause.isVisible(), "Pause from the battlefield failed")
+    wait_for(lambda: pause.isVisible() and window.pause_animation.state() == window.pause_animation.State.Stopped,
+             "Pause from the battlefield failed")
     click(pause, "#pauseRestartButton")
-    wait_for(lambda: window.phase == "start" and window.frameSize() == menu_size, "Restart did not restore the menu")
-    assert not top.isVisible() and not deck.isVisible() and not window.notices.visible
+    wait_for(lambda: window.phase == "start" and menu.isVisible() and menu.frameSize() == menu_size,
+             "Restart did not restore the menu")
+    assert view.window() is menu and view.settings().testAttribute(scrollbars)
+    assert not window.isVisible() and not top.isVisible() and not deck.isVisible() and not window.notices.visible
 
     click(view, "#deployButton")
     wait_for(lambda: window.phase == "playing", "Could not deploy again")
@@ -264,6 +316,7 @@ def test(window, server):
         const caption = end.querySelector('.fullscreen-caption').getBoundingClientRect();
         return end.classList.contains('is-core-demolished') && caption.height > 0 &&
             Math.abs(bounds.width - innerWidth) <= 1 && Math.abs(bounds.height - innerHeight) <= 1 &&
+            getComputedStyle(end).scrollbarWidth === 'none' &&
             caption.bottom <= end.querySelector('.end-content').getBoundingClientRect().top;
     })()"""), "The red result did not fill the WebEngine viewport")
 
@@ -279,8 +332,10 @@ def test(window, server):
     wait_for(red_frame, "The desktop fullscreen result did not paint")
     save("red-result", window)
     click(view, "#playAgainButton")
-    wait_for(lambda: not window.isFullScreen() and window.phase == "start", "Red screen did not return to start")
-    print(f"Window titles, HTML panels, camera, pause, eased resize and fullscreen passed ({GPU_MODE}); "
+    wait_for(lambda: not window.isFullScreen() and menu.isVisible(), "Red screen did not return to start")
+    assert not window.isVisible() and view.window() is menu
+    assert menu.close() and window.closing and not menu.isVisible()
+    print(f"Start window, scrollbars, eased pause, camera and fullscreen passed ({GPU_MODE}); "
           f"{len(colors)} sampled colors.")
 
 
@@ -290,7 +345,7 @@ if __name__ == "__main__":
     server = AssetServer(APP_ROOT)
     server.start()
     window = BattleWindow(server, debug=True)
-    window.show()
+    window.show_start()
     try:
         test(window, server)
     finally:

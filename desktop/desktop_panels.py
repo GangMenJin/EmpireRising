@@ -5,6 +5,7 @@ from collections import deque
 
 from PySide6.QtCore import QObject, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QRegion
+from PySide6.QtWebEngineCore import QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QLabel, QWidget
 
@@ -44,6 +45,7 @@ class HtmlWindow(ManagedWindow, QWebEngineView):
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, tool)
         self.page().setBackgroundColor(QColor("#151a15"))
+        self.settings().setAttribute(QWebEngineSettings.WebAttribute.ShowScrollBars, False)
         self.css_height = css_height
         self.ready = False
         self.winId()

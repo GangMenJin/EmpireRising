@@ -157,6 +157,7 @@ def test_red_result(page, url, *, fallback=False):
     page.mouse.click(bounds["x"] + target["x"], bounds["y"] + target["y"])
     screen = page.locator("#endScreen")
     expect(screen).to_have_class("modal-screen end-screen is-core-demolished is-open")
+    expect(screen).to_have_css("scrollbar-width", "none")
     if not fallback:
         page.wait_for_function("document.fullscreenElement?.id === 'endScreen'")
     assert screen.evaluate("""element => {

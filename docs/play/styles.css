@@ -27,10 +27,10 @@ body {
   width: 100%;
   min-height: 100%;
   margin: 0;
+  overflow: hidden;
 }
 
 body {
-  overflow: hidden;
   background:
     radial-gradient(circle at 48% 30%, rgba(201, 174, 114, 0.08), transparent 38%),
     #111511;
@@ -1227,6 +1227,9 @@ body.is-camera-grabbing #gameCanvas {
   backdrop-filter: blur(5px);
 }
 
+:is(.pause-screen, .end-screen) { scrollbar-width: none; }
+:is(.pause-screen, .end-screen)::-webkit-scrollbar { display: none; }
+
 .compact-modal,
 .end-content {
   position: relative;
@@ -1645,5 +1648,5 @@ body.is-camera-grabbing #gameCanvas {
 [data-desktop-panel="placement"] .build-panel { margin-top: 4px; padding-top: 4px; }
 [data-desktop-panel="placement"] .build-grid { margin-top: 3px; }
 [data-desktop-panel="placement"] .build-card { min-height: 21px; padding-block: 2px; }
-[data-desktop-panel="pause"] .pause-screen { padding: 12px; background: #151a15; backdrop-filter: none; }
+[data-desktop-panel="pause"] .pause-screen { display: grid; padding: 12px; background: #151a15; backdrop-filter: none; }
 [data-desktop-panel="pause"] .compact-modal { padding: 22px; box-shadow: none; }

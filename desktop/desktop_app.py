@@ -29,6 +29,7 @@ PUBLIC_ASSETS = {
 }
 GPU_FLAGS = "--enable-gpu-rasterization"
 SOFTWARE_FLAGS = "--disable-gpu --disable-gpu-compositing"
+RESIZE_DURATION = 360
 
 
 def configure_webengine() -> str:
@@ -50,7 +51,8 @@ def configure_webengine() -> str:
 GPU_MODE = configure_webengine()
 
 from PySide6.QtCore import (  # noqa: E402
-    QEasingCurve, QEvent, QFile, QIODevice, QObject, QPoint, QRect, QSize, Qt, QTimer, QUrl, QVariantAnimation,
+    QEasingCurve, QEvent, QFile, QIODevice, QObject, QPoint, QRect, QSignalBlocker, QSize, Qt, QTimer, QUrl,
+    QVariantAnimation,
     Signal, Slot,
 )
 from PySide6.QtGui import QColor, QIcon  # noqa: E402
@@ -151,7 +153,48 @@ def channel_script() -> QWebEngineScript:
     return script
 
 
-class BattleWindow(QMainWindow):
+def frame_animation(parent, apply) -> QVariantAnimation:
+    animation = QVariantAnimation(parent)
+    animation.setDuration(RESIZE_DURATION)
+    animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+    animation.valueChanged.connect(apply)
+    return animation
+
+
+def animate_between(animation: QVariantAnimation, current: QRect, target: QRect) -> None:
+    animation.stop()
+    with QSignalBlocker(animation):
+        animation.setStartValue(current)
+        animation.setEndValue(target)
+        animation.setCurrentTime(0)
+    animation.start()
+
+
+class GameFrame(QMainWindow):
+    def set_frame(self, frame: QRect) -> None:
+        padding = self.frameSize() - self.size()
+        target = (frame.size() - padding).expandedTo(QSize(1, 1))
+        if self.size() != target:
+            self.resize(target)
+        if self.pos() != frame.topLeft():
+            self.move(frame.topLeft())
+
+    def nativeEvent(self, event_type, message):
+        if system_command(event_type, message) in (SC_MOVE, SC_SIZE):
+            return True, 0
+        return super().nativeEvent(event_type, message)
+
+
+class StartWindow(GameFrame):
+    exit_requested = Signal()
+
+    def closeEvent(self, event) -> None:
+        super().closeEvent(event)
+        if self.centralWidget() is not None:
+            self.exit_requested.emit()
+
+
+class BattleWindow(GameFrame):
     def __init__(self, server: AssetServer, debug: bool = DEBUG) -> None:
         super().__init__()
         self.setWindowTitle(f"{APP_TITLE} \u00b7 \u6218\u573a")
@@ -173,10 +216,10 @@ class BattleWindow(QMainWindow):
         self.shake_animation.setEndValue(1.0)
         self.shake_animation.valueChanged.connect(self._move_shake)
         self.shake_animation.finished.connect(self._finish_shake)
-        self.resize_animation = QVariantAnimation(self)
-        self.resize_animation.setDuration(210)
-        self.resize_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-        self.resize_animation.valueChanged.connect(self._apply_frame)
+        self.resize_animation = frame_animation(self, self._apply_frame)
+        self.pause_animation = frame_animation(self, self._apply_pause_frame)
+        self.pause_animation.finished.connect(self._finish_pause_resize)
+        self.pause_closing = False
         self.frame_target = QRect()
         self.panel_format = (0, 0, 0)
         self.layout_timer = QTimer(self, singleShot=True)
@@ -188,13 +231,18 @@ class BattleWindow(QMainWindow):
         self.empty_frames = 0
         self.verified_frame = False
 
-        self.surface = QWidget(self)
+        self.start_window = StartWindow()
+        self.start_window.setWindowTitle(APP_TITLE)
+        self.start_window.setWindowIcon(self.windowIcon())
+        self.start_window.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
+        self.start_window.exit_requested.connect(self.close)
+        self.surface = QWidget(self.start_window)
         self.surface.setStyleSheet("background: #151a15;")
         self.surface_layout = QVBoxLayout(self.surface)
         self.surface_layout.setContentsMargins(0, 0, 0, 0)
         self.view = QWebEngineView(self.surface)
         self.surface_layout.addWidget(self.view)
-        self.setCentralWidget(self.surface)
+        self.start_window.setCentralWidget(self.surface)
         self.status_window = HtmlWindow("\u6218\u573a\u72b6\u6001", 97)
         self.placement_window = HtmlWindow("\u6218\u672f\u653e\u7f6e\u680f", 165)
         self.pause_window = HtmlWindow(f"{APP_TITLE} \u00b7 \u6218\u573a\u6682\u505c", 286, tool=False)
@@ -224,8 +272,10 @@ class BattleWindow(QMainWindow):
         page.loadFinished.connect(self._page_loaded)
         self.view.load(QUrl(f"{self.base_url}/game" + ("?debug=1" if debug else "")))
         self.winId()
-        self.windowHandle().screenChanged.connect(self._watch_screen)
-        self._watch_screen(self.screen())
+        self.start_window.winId()
+        self.windowHandle().screenChanged.connect(self._scene_screen_changed)
+        self.start_window.windowHandle().screenChanged.connect(self._scene_screen_changed)
+        self._scene_screen_changed()
         self._layout_windows()
 
     def _open_panel(self, request) -> None:
@@ -243,7 +293,7 @@ class BattleWindow(QMainWindow):
         first = not window.ready
         window.ready = True
         # Hidden popups may initially report their Chromium default viewport size.
-        current_width = window is self.pause_window or abs(window.width() - css_width * window.zoomFactor()) <= 4
+        current_width = abs(window.width() - css_width * window.zoomFactor()) <= 4
         if current_width and css_height > 0 and window.css_height != css_height:
             window.css_height = css_height
         elif not first:
@@ -259,6 +309,7 @@ class BattleWindow(QMainWindow):
         health_changed = self.health_ratio != health
         self.phase, self.health_ratio = phase, health
         if phase != previous_phase:
+            self.view.settings().setAttribute(QWebEngineSettings.WebAttribute.ShowScrollBars, phase == "start")
             if phase == "demolished":
                 self.resize_animation.stop()
                 self._stop_shake()
@@ -272,9 +323,8 @@ class BattleWindow(QMainWindow):
                 self.surface.setStyleSheet("background: #151a15;")
                 self.view.page().setBackgroundColor(QColor("#111511"))
                 if self.isFullScreen():
-                    self.showNormal()
-            if previous_phase == "start" and phase == "playing" and self.isMaximized():
-                self.showNormal()
+                    self.hide()
+                    self.setWindowState(Qt.WindowState.WindowNoState)
             self._present_phase()
         elif health_changed and phase in ("playing", "ended") and not self.health_timer.isActive():
             self.health_timer.start()
@@ -282,39 +332,72 @@ class BattleWindow(QMainWindow):
     def _present_phase(self) -> None:
         if self.closing:
             return
-        minimized = self.isMinimized()
-        paused = self.phase == "paused" and self.pause_window.ready
-        in_battle = self.phase == "playing" and not minimized
-        for panel in self.panels:
-            if not in_battle:
+        if self.phase != "playing" or self.isMinimized():
+            for panel in self.panels:
                 panel.hide()
-        self.notices.set_active(self.phase in ("playing", "ended") and not minimized)
-        if minimized:
+        if self.phase not in ("playing", "ended") or self.isMinimized():
+            self.notices.set_active(False)
+        if self.isMinimized() and self.phase != "start":
             self.resize_animation.stop()
-            self.pause_window.hide()
+            if self.pause_window.isVisible():
+                self._hide_pause()
             return
 
-        if paused:
+        if self.phase == "paused":
             self.resize_animation.stop()
             self._stop_shake()
             self.hide()
-            self._layout_windows()
+            if not self.pause_window.ready:
+                return
             if not self.pause_window.isVisible():
+                self._apply_pause_frame(self._compact_pause_frame(self._pause_frame()))
                 self.pause_window.show()
                 self.pause_window.activateWindow()
                 self.pause_window.setFocus()
-            return
-        if self.pause_window.isVisible() or not self.isVisible():
-            self.pause_window.hide()
             self._layout_windows()
-            self.show()
-            self.activateWindow()
-            self.view.setFocus()
+            return
+        if self.pause_window.isVisible():
+            if not self.pause_closing:
+                self.pause_closing = True
+                self.pause_window.setEnabled(False)
+                self._animate_pause_frame(self._compact_pause_frame(self.pause_window.frameGeometry()))
+            return
+
         if self.phase == "start":
+            self.resize_animation.stop()
             self._stop_shake()
+            self.hide()
+            if self.centralWidget() is self.surface:
+                self.start_window.setCentralWidget(self.takeCentralWidget())
+            host = self.start_window
+        else:
+            if self.start_window.centralWidget() is self.surface:
+                self.start_window.hide()
+                self.setCentralWidget(self.start_window.takeCentralWidget())
+                self.start_window.close()
+                if self.isMaximized():
+                    self.setWindowState(Qt.WindowState.WindowNoState)
+            host = self
+
+        self._scene_screen_changed()
+        if not host.isVisible():
+            self._layout_windows()
+            host.show()
+            host.activateWindow()
+            self.view.setFocus()
+        self.notices.set_active(self.phase in ("playing", "ended"))
         self._layout_windows()
 
+    def show_start(self) -> None:
+        self._present_phase()
+
+    def _scene_screen_changed(self, *_args) -> None:
+        host = self.start_window if self.phase == "start" else self
+        self._watch_screen(host.screen())
+
     def _watch_screen(self, screen) -> None:
+        if screen == self.layout_screen:
+            return
         if self.layout_screen is not None:
             self.layout_screen.availableGeometryChanged.disconnect(self._screen_geometry_changed)
         self.layout_screen = screen
@@ -327,23 +410,21 @@ class BattleWindow(QMainWindow):
         self.layout_timer.start(0)
 
     def _layout_windows(self) -> None:
-        if self.isMinimized() or self.closing:
+        host = self.start_window if self.phase == "start" else self
+        if host.isMinimized() or self.closing or self.pause_closing:
             return
-        area = self.screen().availableGeometry().adjusted(12, 12, -12, -12)
+        area = host.screen().availableGeometry().adjusted(12, 12, -12, -12)
         menu = QRect(QPoint(), QSize(min(1360, area.width()), min(752, area.height())))
         menu.moveCenter(area.center())
-        maximized = self.isMaximized() or self.isFullScreen()
+        maximized = host.isMaximized() or host.isFullScreen()
         playing = self.phase == "playing"
         gap = 8
 
         if self.phase == "demolished":
             return
-        if self.phase == "paused" and self.pause_window.ready:
-            height = self.pause_window.css_height + 24 + self.pause_window.frame_padding.height()
-            bounds = QRect(QPoint(), QSize(min(430, area.width()), min(height, area.height())))
-            bounds.moveCenter(area.center())
-            self.pause_window.set_frame_size(bounds.size())
-            self.pause_window.move(bounds.topLeft())
+        if self.phase == "paused":
+            if self.pause_window.isVisible():
+                self._animate_pause_frame(self._pause_frame())
             return
 
         panel_width = min(area.width(), max(800, min(1160, round(menu.width() * 0.86))))
@@ -357,12 +438,13 @@ class BattleWindow(QMainWindow):
         panel_format = (panel_width, top_height, deck_height)
         format_changed = self.panel_format != panel_format
         self.panel_format = panel_format
-        if self.phase in ("start", "paused"):
+        if self.phase == "start":
             for panel, height in zip(self.panels, (top_height, deck_height)):
                 panel.set_frame_size(QSize(panel_width, height))
+            self._apply_pause_frame(self._pause_frame())
             self.surface_layout.setContentsMargins(0, 0, 0, 0)
             if not maximized:
-                self._animate_frame(menu)
+                host.set_frame(menu)
             return
 
         if maximized:
@@ -393,6 +475,46 @@ class BattleWindow(QMainWindow):
             if self.shake_anchor is not None:
                 return
             self._animate_frame(frame, refresh=format_changed)
+
+    def _pause_frame(self) -> QRect:
+        area = self.screen().availableGeometry().adjusted(12, 12, -12, -12)
+        height = self.pause_window.css_height + 24 + self.pause_window.frame_padding.height()
+        frame = QRect(QPoint(), QSize(min(430, area.width()), min(height, area.height())))
+        frame.moveCenter(area.center())
+        return frame
+
+    @staticmethod
+    def _compact_pause_frame(frame: QRect) -> QRect:
+        compact = QRect(QPoint(), QSize(frame.width(), max(1, round(frame.height() * 0.86))))
+        compact.moveCenter(frame.center())
+        return compact
+
+    def _animate_pause_frame(self, frame: QRect) -> None:
+        animation = self.pause_animation
+        if animation.state() == QVariantAnimation.State.Running and frame == animation.endValue():
+            return
+        current = self.pause_window.frameGeometry()
+        if current != frame:
+            animate_between(animation, current, frame)
+        else:
+            animation.stop()
+            self._finish_pause_resize()
+
+    def _apply_pause_frame(self, frame: QRect) -> None:
+        self.pause_window.set_frame_size(frame.size())
+        if self.pause_window.pos() != frame.topLeft():
+            self.pause_window.move(frame.topLeft())
+
+    def _finish_pause_resize(self) -> None:
+        if self.pause_closing:
+            self._hide_pause()
+            self._present_phase()
+
+    def _hide_pause(self) -> None:
+        self.pause_animation.stop()
+        self.pause_window.hide()
+        self.pause_window.setEnabled(True)
+        self.pause_closing = False
 
     def _position_panels(self, center_x: int, top_y: int, deck_y: int) -> None:
         width, top_height, deck_height = self.panel_format
@@ -433,12 +555,7 @@ class BattleWindow(QMainWindow):
             if self.health_ratio in (0.0, 1.0) or refresh:
                 self._apply_frame(frame)
             return
-        self.resize_animation.blockSignals(True)
-        self.resize_animation.setStartValue(current)
-        self.resize_animation.setEndValue(frame)
-        self.resize_animation.setCurrentTime(0)
-        self.resize_animation.blockSignals(False)
-        self.resize_animation.start()
+        animate_between(self.resize_animation, current, frame)
 
     def _apply_frame(self, frame: QRect) -> None:
         if self.resize_animation.state() == QVariantAnimation.State.Running and QApplication.mouseButtons():
@@ -446,18 +563,10 @@ class BattleWindow(QMainWindow):
             self.layout_timer.start(70)
             return
         if not self.isMinimized() and not self.isMaximized() and not self.isFullScreen():
-            self._set_frame(frame)
+            self.set_frame(frame)
             if self.phase == "playing":
                 _, top_height, _ = self.panel_format
                 self._position_panels(frame.center().x(), frame.top() - 8 - top_height, frame.bottom() + 9)
-
-    def _set_frame(self, frame: QRect) -> None:
-        padding = self.frameGeometry().size() - self.size()
-        target = (frame.size() - padding).expandedTo(QSize(1, 1))
-        if self.size() != target:
-            self.resize(target)
-        if self.pos() != frame.topLeft():
-            self.move(frame.topLeft())
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
@@ -485,11 +594,6 @@ class BattleWindow(QMainWindow):
                 QTimer.singleShot(0, self._present_phase)
         elif event.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and self.isMaximized():
             self.layout_timer.start(0)
-
-    def nativeEvent(self, event_type, message):
-        if system_command(event_type, message) in (SC_MOVE, SC_SIZE):
-            return True, 0
-        return super().nativeEvent(event_type, message)
 
     def _restore_demolished(self) -> None:
         if self.phase == "demolished" and not self.isMinimized() and not self.closing:
@@ -531,7 +635,7 @@ class BattleWindow(QMainWindow):
             self.visual_timer.start()
 
     def _check_rendered_frame(self) -> None:
-        if not self.isVisible() or self.isMinimized():
+        if not self.view.isVisible() or self.view.window().isMinimized():
             self.visual_timer.start()
             return
         # Startup only: never read back the live canvas during the frame loop.
@@ -565,11 +669,13 @@ class BattleWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         self.closing = True
         self.resize_animation.stop()
+        self.pause_animation.stop()
         self.layout_timer.stop()
         self.visual_timer.stop()
         self.health_timer.stop()
         self._stop_shake()
         self.notices.clear()
+        self.start_window.hide()
         for window in self.html_windows.values():
             window.hide()
         super().closeEvent(event)
@@ -586,7 +692,7 @@ def main() -> int:
     server.start()
     try:
         window = BattleWindow(server)
-        window.show()
+        window.show_start()
         result = app.exec()
         if window.software_fallback:
             subprocess.Popen([sys.executable, str(DESKTOP_ROOT / "desktop_app.py"), "--software", *sys.argv[1:]],
