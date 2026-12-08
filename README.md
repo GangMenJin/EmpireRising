@@ -1,52 +1,52 @@
-# Empire Rising
+# 肛门紧：帝国崛起
 
-A three-faction, real-time strategy game built with HTML Canvas and a Qt WebEngine desktop shell.
+《肛门紧：帝国崛起》（GangMenJin: Empire Rising）是一款三阵营即时战略游戏。出兵、建造据点、争夺领土，在扩张的同时守住己方核心。网页版支持鼠标和触屏，Windows 版提供独立的战场、状态栏与放置栏窗口。
 
-| Path | Contents |
-| --- | --- |
-| `docs/` | GitHub Pages guide, browser game and Windows download |
-| `docs/game.html`, `docs/play/` | The same game page and assets used by the browser and desktop builds |
-| `desktop/` | Windows launcher, PySide6 shell and download builder |
-| `mobile/` | Reserved for a future native mobile client; touch works in the browser today |
+## 试玩与下载
 
-## Play
+- **在线试玩：** GitHub Pages 启用后，可打开[游戏](https://gangmenjin.github.io/EmpireRising/game)，也可从[项目网站](https://gangmenjin.github.io/EmpireRising)查看操作说明。
+- **本地网页：** 用浏览器打开 `docs/game.html` 即可游玩，无需安装 Python。
+- **Windows 桌面版：** [下载源码运行包](https://github.com/GangMenJin/EmpireRising/raw/refs/heads/main/docs/downloads/empire-rising-windows.zip)，完整解压后双击 `desktop\run_desktop.bat`。需要 Python 3.10 或更新版本，并已加入 `PATH`；首次启动会联网安装 PySide6。
 
-On Windows with Python 3.10 or newer in `PATH`, double-click `desktop\run_desktop.bat`.
-The launcher installs PySide6 on first run. To start from a terminal:
+也可以在项目根目录通过终端启动桌面版：
 
 ```powershell
 python -m pip install -r desktop/requirements.txt
 python desktop/desktop_app.py
 ```
 
-The desktop build uses GPU acceleration when supported. Pass `--software` to select
-software rendering or `--enable-gpu` to try GPU rendering with Chromium's blocklist bypassed.
-A startup renderer failure falls back to software for that launch only.
+桌面版在硬件支持时默认使用 GPU 加速。可加 `--software` 使用软件渲染，或加 `--enable-gpu` 尝试绕过 Chromium 的 GPU 兼容性黑名单。如果启动时渲染失败，仅当次运行回退到软件渲染。
 
-Open `docs/game.html` in a browser to play without Python. On the desktop, the start
-window closes on deployment and reopens when returning to faction selection. The status
-and placement bars follow the battlefield when it is minimized or restored. Press `P`
-to pause or resume. `Esc` cancels an armed placement first. The start and pause screens
-include the full control guide, and only the start screen can show scrollbars.
+## 操作说明
 
-## Publish to GitHub Pages
+悬停可查看单位、建筑和核心；拖动可平移视野，滚轮或双指可缩放。按 `P` 暂停或继续，`Esc` 会优先取消当前建筑放置。完整操作说明可在开始页和暂停页展开。
 
-Regenerate the Windows source ZIP after changing a runtime file or this README:
+桌面版进入战场后会关闭开始窗口，返回阵营选择时再打开。状态栏和放置栏随战场最小化或还原，只有开始窗口会显示滚动条。
+
+## 项目结构
+
+| 路径 | 内容 |
+| --- | --- |
+| `docs/` | GitHub Pages 站点、在线试玩和 Windows 下载包 |
+| `docs/game.html`、`docs/play/` | 浏览器版与桌面版共用的游戏页面及资源 |
+| `desktop/` | Windows 启动器、PySide6 窗口程序和打包脚本 |
+| `mobile/` | 预留给原生移动端；当前可在手机浏览器中使用触屏游玩 |
+| `tools/` | 回归测试与维护脚本 |
+
+## 发布到 GitHub Pages
+
+更新运行文件或本 README 后，重新生成 Windows 源码包，并将压缩包与源码一并提交：
 
 ```powershell
 python desktop/build_download.py
 ```
 
-Commit the archive along with its sources. In the repository's **Settings > Pages**,
-select **Deploy from a branch**, choose `main` and `/docs`, and save. The site uses
-relative links for the guide, browser game, and ZIP so that it also works at a
-project URL below the domain root. Open the site at `https://<user>.github.io/<repository>`
-and the browser game at `https://<user>.github.io/<repository>/game`. GitHub Pages may
-append a slash to the site root, but the game link needs neither `.html` nor a final slash.
+在仓库的 **Settings > Pages** 中，将来源设为 **Deploy from a branch**，选择 `main` 分支与 `/docs` 目录后保存。试玩地址以 `/game` 结尾，不需要 `.html` 或尾斜杠；站点首页的尾斜杠由 GitHub Pages 自动处理。
 
-## Verification
+## 回归测试
 
 ```powershell
+python -m pip install -r desktop/requirements.txt
 python tools/qt-test-shake.py
 python tools/qt-test-shake.py --software
 python -m pip install playwright
@@ -55,8 +55,6 @@ python tools/test-pointer-input.py
 python tools/test-pages.py
 ```
 
-## License
+## 许可证
 
-Copyright (C) 2026 Empire Rising contributors. The project is licensed under GNU GPL
-version 3 only, without warranty. See [LICENSE](LICENSE) and
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for separately licensed dependencies.
+版权所有 (C) 2026 Empire Rising 贡献者。本项目仅按 GNU 通用公共许可证第 3 版（`GPL-3.0-only`）发布，不提供任何担保。详见 [LICENSE](LICENSE)，第三方依赖的许可证见 [第三方许可声明](THIRD_PARTY_NOTICES.md)。
