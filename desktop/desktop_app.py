@@ -25,7 +25,9 @@ PUBLIC_ASSETS = {
     "/": GAME_PAGE,
     "/game": GAME_PAGE,
     PANEL_PATH: "desktop/desktop_panel.html",
-    **{f"/play/{name}": f"docs/play/{name}" for name in ("game.js", "styles.css", "lucide.min.js", "mark.svg")},
+    **{f"/play/{name}": f"docs/play/{name}" for name in (
+        "game.js", "styles.css", "lucide.min.js", "mark.svg", "mouse-hover.js",
+    )},
 }
 GPU_FLAGS = "--enable-gpu-rasterization"
 SOFTWARE_FLAGS = "--disable-gpu --disable-gpu-compositing"

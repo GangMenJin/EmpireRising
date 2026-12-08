@@ -13,17 +13,19 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--ground); color: var(--paper); line-height: 1.6; }
 a { color: inherit; text-underline-offset: 4px; }
-a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 i[data-lucide]:empty { display: none; }
 svg { display: block; flex: none; width: 18px; height: 18px; }
 .wrap { width: min(100% - 40px, 1080px); margin-inline: auto; }
 
 .masthead { border-bottom: 1px solid var(--line); background: #192019; }
 .masthead-row { display: flex; min-height: 56px; align-items: center; justify-content: space-between; gap: 16px; }
+.masthead button { min-height: 44px; padding: 0; border: 0; background: none; font-family: inherit; line-height: inherit; cursor: pointer; }
 .wordmark, nav, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.wordmark { font-size: 14px; font-weight: 700; text-decoration: none; }
-nav a { color: var(--muted); font-size: 13px; text-decoration: none; }
-nav a:hover, .site-footer a:hover { color: var(--accent); }
+.wordmark { color: inherit; font-size: 14px; font-weight: 700; }
+nav button { color: var(--muted); font-size: 13px; }
+:where(:root[data-mouse-hover]) nav button:hover,
+:where(:root[data-mouse-hover]) .site-footer a:hover { color: var(--accent); }
 
 .intro { position: relative; isolation: isolate; border-bottom: 1px solid var(--line); background: #242d22; }
 .intro::before { position: absolute; z-index: -1; inset: 0; background: rgba(12, 18, 13, .69); content: ""; }
@@ -35,9 +37,9 @@ h1 { margin: 0; font-size: 48px; line-height: 1.18; }
 
 .action { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 9px; padding: 7px 14px; border: 1px solid transparent; border-radius: 5px; font-weight: 700; font-size: 14px; text-decoration: none; }
 .primary { background: var(--accent); color: #242116; }
-.primary:hover { background: #f4d48c; }
+:where(:root[data-mouse-hover]) .primary:hover { background: #f4d48c; }
 .secondary { border-color: #788472; background: #222d23; color: #f0eee5; }
-.secondary:hover { border-color: var(--accent); }
+:where(:root[data-mouse-hover]) .secondary:hover { border-color: var(--accent); }
 
 .section { padding-block: 32px 38px; }
 .section h2 { margin: 0 0 16px; font-size: 23px; line-height: 1.2; }

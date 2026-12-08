@@ -34,7 +34,8 @@ def test(browser, root_url):
         ("mobile", 390, 844, "fur"),
         ("narrow", 320, 620, "thanos"),
     ):
-        page = browser.new_page(viewport={"width": width, "height": height})
+        has_touch = name != "desktop"
+        page = browser.new_page(viewport={"width": width, "height": height}, has_touch=has_touch)
         problems = []
         page.on("pageerror", lambda error: problems.append(str(error)))
         page.on("response", lambda response: problems.append(response.url) if response.status >= 400 else None)
@@ -47,6 +48,27 @@ def test(browser, root_url):
         if output := os.environ.get("CORE_BATTLE_TEST_ARTIFACTS"):
             page.screenshot(path=Path(output) / f"pages-{name}.png", full_page=True)
 
+        windows = page.locator('[data-scroll-target="windows"]')
+        windows.hover()
+        expect(windows).to_have_css("color", "rgb(232, 194, 116)")
+        if has_touch:
+            windows.tap()
+            expect(windows).to_have_css("color", "rgb(197, 203, 189)")
+            expect(page.locator("html[data-mouse-hover]")).to_have_count(0)
+        else:
+            windows.click()
+        expect(page.locator("#windows")).to_be_focused()
+        expect(page.locator("#windows-title")).to_be_in_viewport()
+        expect(page).to_have_url(f"{root_url}/")
+        page.locator('[data-scroll-target="controls"]').press("Enter")
+        expect(page.locator("#controls")).to_be_focused()
+        expect(page.locator("#controls-title")).to_be_in_viewport()
+        expect(page).to_have_url(f"{root_url}/")
+        page.locator(".wordmark").press("Enter")
+        expect(page.locator("#top")).to_be_focused()
+        page.wait_for_function("window.scrollY === 0")
+        expect(page).to_have_url(f"{root_url}/")
+
         if name == "desktop":
             with page.expect_download() as download:
                 page.locator(".intro a[download]").click()
@@ -55,7 +77,7 @@ def test(browser, root_url):
                 assert "empire-rising/desktop/run_desktop.bat" in source.namelist()
                 for filename in (
                     "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md",
-                    "docs/game.html", "docs/play/game.js", "docs/play/lucide.LICENSE",
+                    "docs/game.html", "docs/play/game.js", "docs/play/lucide.LICENSE", "docs/play/mouse-hover.js",
                 ):
                     bundled = source.read(f"empire-rising/{filename}")
                     assert bundled == (ROOT / filename).read_bytes().replace(b"\r\n", b"\n"), filename
@@ -113,7 +135,11 @@ def test(browser, root_url):
 
 def test_local_files(browser):
     page = browser.new_page()
-    page.goto((ROOT / "docs" / "index.html").as_uri())
+    index_url = (ROOT / "docs" / "index.html").as_uri()
+    page.goto(f"{index_url}?entry=local#windows")
+    expect(page).to_have_url(f"{index_url}?entry=local")
+    expect(page.locator("#windows")).to_be_focused()
+    expect(page.locator("#windows-title")).to_be_in_viewport()
     page.locator("#play-link").click()
     assert page.url.endswith("/docs/game.html")
     expect(page.locator("#deployButton svg")).to_be_visible()

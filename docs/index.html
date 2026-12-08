@@ -6,17 +6,18 @@
   <meta name="description" content="肛门紧：帝国崛起的在线试玩、Windows 桌面端下载和操作说明。">
   <title>肛门紧：帝国崛起 · 试玩与下载</title>
   <link rel="icon" href="play/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="site.css?v=20261208-1">
   <script src="play/lucide.min.js" defer></script>
-  <script src="site.js" defer></script>
+  <script src="play/mouse-hover.js" defer></script>
+  <script src="site.js?v=20261208-1" defer></script>
 </head>
 <body>
-  <header class="masthead" id="top">
+  <header class="masthead" id="top" tabindex="-1">
     <div class="wrap masthead-row">
-      <a class="wordmark" href="#top"><img src="play/mark.svg" width="26" height="26" alt="">帝国崛起</a>
+      <button class="wordmark" type="button" data-scroll-target="top"><img src="play/mark.svg" width="26" height="26" alt="">帝国崛起</button>
       <nav aria-label="文档导航">
-        <a href="#controls">操作说明</a>
-        <a href="#windows">桌面端</a>
+        <button type="button" data-scroll-target="controls">操作说明</button>
+        <button type="button" data-scroll-target="windows">桌面端</button>
       </nav>
     </div>
   </header>
@@ -37,13 +38,13 @@
       </div>
     </section>
 
-    <section class="wrap section" id="controls" aria-labelledby="controls-title">
+    <section class="wrap section" id="controls" aria-labelledby="controls-title" tabindex="-1">
       <h2 id="controls-title">操作说明</h2>
       <div class="control-columns">
         <div>
           <h3><i data-lucide="mouse" aria-hidden="true"></i>鼠标与触屏</h3>
           <dl>
-            <div><dt>悬停</dt><dd>查看核心、建筑与士兵信息。</dd></div>
+            <div><dt>鼠标悬停</dt><dd>查看核心、建筑与士兵信息。</dd></div>
             <div><dt>左键 / 点击</dt><dd>放置已选建筑，或下达集结指令。</dd></div>
             <div><dt>拖动</dt><dd>平移视野。鼠标中键拖动只移动视野，不下令。</dd></div>
             <div><dt>滚轮 / 双指</dt><dd>缩放视野。鼠标右键取消放置。</dd></div>
@@ -61,7 +62,7 @@
       </div>
     </section>
 
-    <section class="section-band" id="windows" aria-labelledby="windows-title">
+    <section class="section-band" id="windows" aria-labelledby="windows-title" tabindex="-1">
       <div class="wrap section">
         <h2 id="windows-title">Windows 桌面端</h2>
         <p>下载的是源码运行包，需要 Windows 和 Python 3.10 或更新版本。解压整个 ZIP，然后双击 <code>desktop\run_desktop.bat</code>。首次启动会联网安装 PySide6。</p>

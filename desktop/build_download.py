@@ -20,6 +20,7 @@ FILES = (
     "docs/play/lucide.LICENSE",
     "docs/play/lucide.min.js",
     "docs/play/mark.svg",
+    "docs/play/mouse-hover.js",
     "docs/play/styles.css",
 )
 

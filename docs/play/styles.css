@@ -165,7 +165,7 @@ svg {
   color: #d1d1c3;
 }
 
-.icon-button:hover { background: rgba(239, 235, 216, 0.1); }
+:where(:root[data-mouse-hover]) .icon-button:hover { background: rgba(239, 235, 216, 0.1); }
 .icon-button svg { width: 17px; }
 
 .battle-stage {
@@ -606,7 +606,7 @@ body.is-camera-grabbing #gameCanvas {
 }
 
 .level-button svg { width: 13px; height: 13px; }
-.level-button:hover { border-color: rgba(239, 207, 135, .62); }
+:where(:root[data-mouse-hover]) .level-button:hover { border-color: rgba(239, 207, 135, .62); }
 .level-button.is-disabled { opacity: .42; cursor: default; }
 
 .resource-main { gap: 8px; }
@@ -705,7 +705,7 @@ body.is-camera-grabbing #gameCanvas {
   content: "";
 }
 
-.unit-card:hover { border-color: rgba(236, 205, 142, 0.45); background: #30382c; }
+:where(:root[data-mouse-hover]) .unit-card:hover { border-color: rgba(236, 205, 142, 0.45); background: #30382c; }
 .unit-card:active { transform: translateY(1px); }
 .unit-card.is-disabled { opacity: 0.47; }
 .unit-card.is-locked { filter: saturate(.35); opacity: .5; }
@@ -778,7 +778,7 @@ body.is-camera-grabbing #gameCanvas {
   text-align: left;
 }
 
-.skill-button:hover { border-color: rgba(243, 215, 148, 0.71); }
+:where(:root[data-mouse-hover]) .skill-button:hover { border-color: rgba(243, 215, 148, 0.71); }
 .skill-button.is-ready { animation: skillReady 1800ms ease-in-out infinite; }
 .skill-button.is-disabled { opacity: 0.63; cursor: default; }
 
@@ -848,7 +848,7 @@ body.is-camera-grabbing #gameCanvas {
 }
 
 .demolish-toggle svg { width: 11px; height: 11px; color: currentColor; }
-.demolish-toggle:hover { border-color: rgba(236, 160, 127, .62); }
+:where(:root[data-mouse-hover]) .demolish-toggle:hover { border-color: rgba(236, 160, 127, .62); }
 .demolish-toggle.is-active { border-color: #e19978; background: #58342b; color: #ffe1ca; }
 .demolish-toggle.is-golden-cicada {
   border-color: #f2d46b;
@@ -883,7 +883,7 @@ body.is-camera-grabbing #gameCanvas {
 
 .build-card svg { width: 13px; height: 13px; color: #c9d9aa; }
 .build-card small { color: #dfc17d; font-size: 9px; font-variant-numeric: tabular-nums; }
-.build-card:hover { border-color: rgba(222, 198, 141, .56); }
+:where(:root[data-mouse-hover]) .build-card:hover { border-color: rgba(222, 198, 141, .56); }
 .build-card.is-active { border-color: #dbc17f; background: #3b3a29; }
 .build-card.is-disabled { opacity: .42; }
 .build-card.is-locked { position: relative; filter: saturate(.35); }
@@ -932,7 +932,7 @@ body.is-camera-grabbing #gameCanvas {
   color: #e4d4a8;
 }
 
-.camera-controls button:hover { border-color: rgba(230, 204, 140, .6); }
+:where(:root[data-mouse-hover]) .camera-controls button:hover { border-color: rgba(230, 204, 140, .6); }
 .camera-controls svg { width: 13px; height: 13px; }
 
 .camera-zoom {
@@ -1070,7 +1070,7 @@ body.is-camera-grabbing #gameCanvas {
   transition: border-color 160ms, transform 160ms, background 160ms;
 }
 
-.faction-card:hover { border-color: color-mix(in srgb, var(--faction-color) 70%, white 10%); transform: translateY(-2px); }
+:where(:root[data-mouse-hover]) .faction-card:hover { border-color: color-mix(in srgb, var(--faction-color) 70%, white 10%); transform: translateY(-2px); }
 .faction-card.is-selected { border-color: var(--faction-color); background: color-mix(in srgb, var(--faction-color) 17%, #1b231b); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--faction-color) 35%, transparent); }
 
 .difficulty-panel {
@@ -1087,7 +1087,7 @@ body.is-camera-grabbing #gameCanvas {
 .difficulty-heading small { color: rgba(233, 228, 209, 0.58); font-size: 10px; text-align: right; }
 .difficulty-select { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .difficulty-option { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; min-height: 42px; padding: 7px 9px; border: 1px solid rgba(236, 229, 208, 0.16); border-radius: 4px; background: #1a211a; color: #eee8d6; text-align: left; }
-.difficulty-option:hover { border-color: rgba(222, 186, 110, 0.65); }
+:where(:root[data-mouse-hover]) .difficulty-option:hover { border-color: rgba(222, 186, 110, 0.65); }
 .difficulty-option.is-selected { border-color: #d8b46b; background: rgba(211, 173, 93, 0.14); box-shadow: inset 0 0 0 1px rgba(216, 180, 107, 0.22); }
 .difficulty-option > svg { width: 24px; height: 24px; padding: 4px; border-radius: 3px; background: rgba(225, 189, 112, 0.11); color: #dfbd77; }
 .difficulty-option strong { display: block; font-size: 11px; }
@@ -1213,8 +1213,8 @@ body.is-camera-grabbing #gameCanvas {
   transition: background 140ms, transform 100ms;
 }
 
-.deploy-button:hover,
-.primary-button:hover { background: #f0cc7d; }
+:where(:root[data-mouse-hover]) .deploy-button:hover,
+:where(:root[data-mouse-hover]) .primary-button:hover { background: #f0cc7d; }
 .deploy-button:active,
 .primary-button:active { transform: translateY(1px); }
 .deploy-button svg { width: 17px; height: 17px; }
@@ -1266,7 +1266,7 @@ body.is-camera-grabbing #gameCanvas {
 .end-content > p:last-of-type { margin: 0 0 22px; color: var(--muted); font-size: 12px; }
 .compact-modal .primary-button { width: 100%; }
 .text-button { margin-top: 14px; padding: 4px; border: 0; background: none; color: rgba(232, 228, 211, 0.56); font-size: 11px; }
-.text-button:hover { color: #f2e8cf; }
+:where(:root[data-mouse-hover]) .text-button:hover { color: #f2e8cf; }
 
 .end-screen {
   place-items: safe center;
@@ -1385,7 +1385,7 @@ body.is-camera-grabbing #gameCanvas {
   color: #770604;
 }
 
-.end-screen.is-core-demolished .deploy-button:hover {
+:where(:root[data-mouse-hover]) .end-screen.is-core-demolished .deploy-button:hover {
   background: #fff;
 }
 

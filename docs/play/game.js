@@ -244,6 +244,7 @@
   let viewport = { x: 0, y: 0, width: 900, height: 520 };
   const pointerState = { id: null, x: 0, y: 0, worldX: 0, worldY: 0, moved: false, panOnly: false };
   let hoverPointer = null;
+  const mouseHover = window.createMouseHover(clearHover);
   const activePointers = new Map();
   const miniMapPointerState = { id: null, moved: false };
   const pinchState = {
@@ -828,6 +829,7 @@
     desktopPanels.add(name);
     const panelDocument = panelWindow.document;
     panelDocument.documentElement.dataset.desktopPanel = name;
+    mouseHover.watch(panelDocument);
     panelWindow.addEventListener("keydown", handleGameKey);
     panelDocument.addEventListener("contextmenu", (event) => event.preventDefault());
     panelDocument.body.append(content);
@@ -3277,8 +3279,8 @@
     tone(520, 0.055, "sine", 0.012, 100);
   }
 
-  function trackHover(event, x, y) {
-    if (event.pointerType === "touch" || x < 0 || y < 0 || x >= width || y >= height) {
+  function trackHover(x, y) {
+    if (!mouseHover.active || x < 0 || y < 0 || x >= width || y >= height) {
       clearHover();
     } else {
       hoverPointer = { x, y };
@@ -3318,7 +3320,7 @@
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     const distance = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? height : 1);
-    trackHover(event, x, y);
+    trackHover(x, y);
     setCameraZoomAt(cameraZoom * Math.exp(-clamp(distance, -400, 400) * 0.002), x, y);
   }
 
@@ -3335,7 +3337,7 @@
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     const worldPoint = screenToWorld(x, y);
-    trackHover(event, x, y);
+    trackHover(x, y);
     activePointers.set(event.pointerId, { x, y, type: event.pointerType || "mouse" });
     try { canvas.setPointerCapture?.(event.pointerId); } catch {}
     if (isTouch && activePointers.size >= 2) {
@@ -3535,7 +3537,7 @@
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
     const worldPoint = screenToWorld(x, y);
-    trackHover(event, x, y);
+    trackHover(x, y);
     const tracked = activePointers.get(event.pointerId);
     if (tracked?.type === "mouse" && event.isTrusted && !(event.buttons & (pointerState.panOnly ? 4 : 1))) {
       cancelCameraDrag(event.pointerId);

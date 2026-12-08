@@ -45,6 +45,14 @@ def assert_canvas(page, budget):
     }""", budget), "Canvas was blank or exceeded its resolution budget"
 
 
+def home_core_position(page):
+    return page.evaluate("""() => {
+        const game = window.__coreBattle;
+        const core = game.state().cores.find(({ faction }) => faction === "gang");
+        return game.worldToScreen(core.x, core.y);
+    }""")
+
+
 def test_mouse(page, url):
     canvas = deploy(page, url)
     population = page.evaluate("window.__coreBattle.state().population")
@@ -62,11 +70,7 @@ def test_mouse(page, url):
     assert abs(after["x"] - before["x"] - 110) < 2 and abs(after["y"] - before["y"] - 50) < 2
     page.evaluate("window.__coreBattle.centerCamera(0.16, 0.52)")
     box = canvas.bounding_box()
-    home = page.evaluate("""() => {
-        const game = window.__coreBattle;
-        const core = game.state().cores.find(({ faction }) => faction === "gang");
-        return game.worldToScreen(core.x, core.y);
-    }""")
+    home = home_core_position(page)
     x, y = box["x"] + home["x"], box["y"] + home["y"]
     page.mouse.move(x, y)
     hover = page.locator("#battleHover")
@@ -118,7 +122,24 @@ def test_mouse(page, url):
 
 def test_touch(context, page, url):
     canvas = deploy(page, url, touch=True)
+    card = page.locator(".unit-card").first
+    card.hover()
+    expect(card).to_have_css("background-color", "rgb(48, 56, 44)")
+    card.tap()
+    expect(card).to_have_css("background-color", "rgb(39, 46, 37)")
+    expect(page.locator("html[data-mouse-hover]")).to_have_count(0)
+
+    page.evaluate("window.__coreBattle.centerCamera(0.16, 0.52)")
     box = canvas.bounding_box()
+    home = home_core_position(page)
+    core_x, core_y = box["x"] + home["x"], box["y"] + home["y"]
+    page.mouse.move(core_x, core_y)
+    hover = page.locator("#battleHover")
+    expect(hover).to_have_attribute("data-kind", "core")
+    expect(hover).to_be_visible()
+    page.touchscreen.tap(core_x, core_y)
+    expect(hover).to_be_hidden()
+
     y = box["y"] + box["height"] * 0.47
     x = box["x"] + box["width"] * 0.52
     page.touchscreen.tap(x, y)
@@ -149,11 +170,7 @@ def test_red_result(page, url, *, fallback=False):
         page.evaluate("() => { Element.prototype.requestFullscreen = () => Promise.reject(new TypeError()); }")
     page.locator("#demolishButton").click()
     bounds = canvas.bounding_box()
-    target = page.evaluate("""() => {
-      const game = window.__coreBattle;
-      const core = game.state().cores.find(({ faction }) => faction === "gang");
-      return game.worldToScreen(core.x, core.y);
-    }""")
+    target = home_core_position(page)
     page.mouse.click(bounds["x"] + target["x"], bounds["y"] + target["y"])
     screen = page.locator("#endScreen")
     expect(screen).to_have_class("modal-screen end-screen is-core-demolished is-open")
