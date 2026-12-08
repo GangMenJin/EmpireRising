@@ -32,7 +32,7 @@
       spawn: { x: 0.72, y: 0.70 },
       units: [
         { id: "scout", name: "\u5de1\u6797\u5ba2", icon: "footprints", cost: 21, hp: 69, armor: 0, speed: 55, damage: 12, range: 28, cooldown: 0.77, scale: 0.71, role: "\u6781\u901f\u9a9a\u6270" },
-        { id: "claw", name: "\u5229\u722a\u536b", icon: "claw", cost: 37, hp: 116, armor: 2, speed: 43, damage: 20, range: 31, cooldown: 1.0, scale: 0.84, role: "\u8fd1\u6218\u7a81\u51fb" },
+        { id: "claw", name: "\u5229\u722a\u536b", icon: "hand-grab", cost: 37, hp: 116, armor: 2, speed: 43, damage: 20, range: 31, cooldown: 1.0, scale: 0.84, role: "\u8fd1\u6218\u7a81\u51fb" },
         { id: "howler", name: "\u568e\u98ce\u624b", icon: "wind", cost: 45, hp: 77, armor: 0, speed: 40, damage: 17, range: 157, cooldown: 1.38, scale: 0.78, projectile: true, role: "\u98ce\u5203\u5c04\u624b" },
         { id: "beast", name: "\u5de8\u89d2\u517d", icon: "orbit", cost: 59, hp: 225, armor: 4, speed: 31, damage: 31, range: 40, cooldown: 1.45, scale: 1.12, role: "\u51b2\u9635\u5de8\u517d" }
       ],

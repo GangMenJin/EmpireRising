@@ -29,7 +29,11 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 
 def test(browser, root_url):
-    for name, width, height in (("desktop", 1440, 900), ("mobile", 390, 844), ("narrow", 320, 620)):
+    for name, width, height, faction in (
+        ("desktop", 1440, 900, "gang"),
+        ("mobile", 390, 844, "fur"),
+        ("narrow", 320, 620, "thanos"),
+    ):
         page = browser.new_page(viewport={"width": width, "height": height})
         problems = []
         page.on("pageerror", lambda error: problems.append(str(error)))
@@ -48,9 +52,11 @@ def test(browser, root_url):
                 page.locator(".intro a[download]").click()
             with ZipFile(download.value.path()) as source:
                 assert source.testzip() is None
-                for filename in ("desktop/run_desktop.bat", "docs/game.html"):
-                    assert f"empire-rising/{filename}" in source.namelist()
-                for filename in ("LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "docs/play/lucide.LICENSE"):
+                assert "empire-rising/desktop/run_desktop.bat" in source.namelist()
+                for filename in (
+                    "LICENSE", "README.md", "THIRD_PARTY_NOTICES.md",
+                    "docs/game.html", "docs/play/game.js", "docs/play/lucide.LICENSE",
+                ):
                     bundled = source.read(f"empire-rising/{filename}")
                     assert bundled == (ROOT / filename).read_bytes().replace(b"\r\n", b"\n"), filename
 
@@ -68,8 +74,10 @@ def test(browser, root_url):
                 const check = card.querySelector(".selection-mark").getBoundingClientRect();
                 return icon.right < check.left;
             }""")
+        page.locator(f'.faction-card[data-faction="{faction}"]').click()
         page.locator("#deployButton").click()
         expect(page.locator("#startScreen")).to_be_hidden()
+        expect(page.locator(".unit-card .unit-glyph svg")).to_have_count(4)
         assert page.evaluate("""() => {
             const rect = selector => document.querySelector(selector).getBoundingClientRect();
             const stage = rect(".battle-stage"), deck = rect(".command-deck");
