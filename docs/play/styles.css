@@ -1285,6 +1285,24 @@ body.is-camera-grabbing #gameCanvas {
 .end-screen.is-core-demolished.is-open { display: block; }
 .end-screen:fullscreen { width: 100%; height: 100%; }
 
+.fullscreen-caption { display: none; }
+
+[data-desktop-shell] .end-screen.is-core-demolished.is-open {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  place-items: stretch;
+}
+
+[data-desktop-shell] .is-core-demolished .fullscreen-caption {
+  display: block;
+  padding: 5px 12px;
+  border-bottom: 1px solid rgba(255, 235, 225, 0.28);
+  background: #650804;
+  color: #fff2eb;
+  font-size: 12px;
+  line-height: 17px;
+}
+
 .end-screen.is-core-demolished .end-content {
   display: grid;
   grid-template-rows: auto 1fr auto;
@@ -1589,16 +1607,6 @@ body.is-camera-grabbing #gameCanvas {
 }
 
 [data-desktop-panel] body { background: #151a15; }
-
-.window-caption {
-  min-height: 25px;
-  padding: 4px 12px;
-  border-bottom: 1px solid var(--line);
-  background: #252c23;
-  color: #ddd8c8;
-  font-size: 11px;
-  line-height: 16px;
-}
 
 [data-desktop-panel="status"] .topbar {
   grid-template-columns: minmax(0, 1fr) auto;

@@ -9,7 +9,7 @@ const edit = (name, entries) => {
   fs.writeFileSync(name, source, "utf8");
 };
 
-let html = fs.readFileSync("docs/play/index.html", "utf8");
+let html = fs.readFileSync("docs/game.html", "utf8");
 
 const htmlEntries = [
   ["title", "<title>?????</title>", "<title>\\u809b\\u95e8\\u7d27\\u5927\\u6218</title>"],
@@ -51,11 +51,11 @@ for (const [label, from, to] of htmlEntries) {
   if (html.includes(escapedTo)) continue;
   const entityTo = escapedTo.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => `&#x${hex.toUpperCase()};`);
   if (html.includes(entityTo)) continue;
-  if (!html.includes(from)) throw new Error(`index.html missing ${label}: ${from}`);
+  if (!html.includes(from)) throw new Error(`game.html missing ${label}: ${from}`);
   html = html.split(from).join(escapedTo);
 }
 html = html.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => `&#x${hex.toUpperCase()};`);
-fs.writeFileSync("docs/play/index.html", html, "utf8");
+fs.writeFileSync("docs/game.html", html, "utf8");
 
 let game = fs.readFileSync("docs/play/game.js", "utf8");
 

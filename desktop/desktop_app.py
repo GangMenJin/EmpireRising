@@ -19,11 +19,13 @@ GAME_ROOT = APP_ROOT / "docs" / "play"
 APP_TITLE = "\u809b\u95e8\u7d27\uff1a\u5e1d\u56fd\u5d1b\u8d77"
 APP_VERSION = "20261208"
 DEBUG = os.environ.get("CORE_BATTLE_DEBUG") == "1" or "--debug" in sys.argv
-PANEL_PATH = "/desktop_panel.html"
+GAME_PAGE = "docs/game.html"
+PANEL_PATH = "/desktop-panel"
 PUBLIC_ASSETS = {
-    "/": "docs/play/index.html",
+    "/": GAME_PAGE,
+    "/game": GAME_PAGE,
     PANEL_PATH: "desktop/desktop_panel.html",
-    **{f"/{name}": f"docs/play/{name}" for name in ("index.html", "game.js", "styles.css", "lucide.min.js", "mark.svg")},
+    **{f"/play/{name}": f"docs/play/{name}" for name in ("game.js", "styles.css", "lucide.min.js", "mark.svg")},
 }
 GPU_FLAGS = "--enable-gpu-rasterization"
 SOFTWARE_FLAGS = "--disable-gpu --disable-gpu-compositing"
@@ -193,8 +195,8 @@ class BattleWindow(QMainWindow):
         self.view = QWebEngineView(self.surface)
         self.surface_layout.addWidget(self.view)
         self.setCentralWidget(self.surface)
-        self.status_window = HtmlWindow("\u6218\u573a\u72b6\u6001", 122)
-        self.placement_window = HtmlWindow("\u6218\u672f\u653e\u7f6e\u680f", 190)
+        self.status_window = HtmlWindow("\u6218\u573a\u72b6\u6001", 97)
+        self.placement_window = HtmlWindow("\u6218\u672f\u653e\u7f6e\u680f", 165)
         self.pause_window = HtmlWindow(f"{APP_TITLE} \u00b7 \u6218\u573a\u6682\u505c", 286, tool=False)
         self.pause_window.setWindowIcon(self.windowIcon())
         self.panels = (self.status_window, self.placement_window)
@@ -220,7 +222,7 @@ class BattleWindow(QMainWindow):
         page.newWindowRequested.connect(self._open_panel)
         page.renderProcessTerminated.connect(self._renderer_terminated)
         page.loadFinished.connect(self._page_loaded)
-        self.view.load(QUrl(f"{self.base_url}/index.html" + ("?debug=1" if debug else "")))
+        self.view.load(QUrl(f"{self.base_url}/game" + ("?debug=1" if debug else "")))
         self.winId()
         self.windowHandle().screenChanged.connect(self._watch_screen)
         self._watch_screen(self.screen())
@@ -337,9 +339,11 @@ class BattleWindow(QMainWindow):
         if self.phase == "demolished":
             return
         if self.phase == "paused" and self.pause_window.ready:
-            bounds = QRect(QPoint(), QSize(min(430, area.width()), min(self.pause_window.css_height + 24, area.height())))
+            height = self.pause_window.css_height + 24 + self.pause_window.frame_padding.height()
+            bounds = QRect(QPoint(), QSize(min(430, area.width()), min(height, area.height())))
             bounds.moveCenter(area.center())
-            self.pause_window.setGeometry(bounds)
+            self.pause_window.set_frame_size(bounds.size())
+            self.pause_window.move(bounds.topLeft())
             return
 
         panel_width = min(area.width(), max(800, min(1160, round(menu.width() * 0.86))))
@@ -347,14 +351,15 @@ class BattleWindow(QMainWindow):
         for panel in self.panels:
             if abs(panel.zoomFactor() - zoom) > 0.001:
                 panel.setZoomFactor(zoom)
-        top_height, deck_height = (max(1, math.ceil(panel.css_height * zoom)) for panel in self.panels)
+        top_height, deck_height = (
+            max(1, math.ceil(panel.css_height * zoom)) + panel.frame_padding.height() for panel in self.panels
+        )
         panel_format = (panel_width, top_height, deck_height)
         format_changed = self.panel_format != panel_format
         self.panel_format = panel_format
         if self.phase in ("start", "paused"):
             for panel, height in zip(self.panels, (top_height, deck_height)):
-                if panel.size() != QSize(panel_width, height):
-                    panel.setFixedSize(panel_width, height)
+                panel.set_frame_size(QSize(panel_width, height))
             self.surface_layout.setContentsMargins(0, 0, 0, 0)
             if not maximized:
                 self._animate_frame(menu)
@@ -396,8 +401,8 @@ class BattleWindow(QMainWindow):
         area = self.screen().availableGeometry()
         can_show = self.phase == "playing" and self.isVisible() and all(area.contains(rect) for rect in geometries)
         for panel, geometry in zip(self.panels, geometries):
-            if panel.geometry() != geometry:
-                panel.setFixedSize(geometry.size())
+            if panel.frameGeometry() != geometry:
+                panel.set_frame_size(geometry.size())
                 panel.move(geometry.topLeft())
             if can_show and panel.ready:
                 panel.show()

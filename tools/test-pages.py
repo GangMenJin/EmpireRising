@@ -5,6 +5,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 from threading import Thread
+from urllib.parse import urlsplit
 from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
@@ -17,6 +18,15 @@ class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+    def send_head(self):
+        # GitHub Pages serves extensionless links to existing .html files directly.
+        request = urlsplit(self.path)
+        target = Path(self.translate_path(self.path))
+        if not request.path.endswith("/") and not target.suffix and not target.exists():
+            if target.with_suffix(".html").is_file():
+                self.path = request._replace(path=request.path + ".html").geturl()
+        return super().send_head()
+
 
 def test(browser, root_url):
     for name, width, height in (("desktop", 1440, 900), ("mobile", 390, 844), ("narrow", 320, 620)):
@@ -25,6 +35,7 @@ def test(browser, root_url):
         page.on("pageerror", lambda error: problems.append(str(error)))
         page.on("response", lambda response: problems.append(response.url) if response.status >= 400 else None)
         page.goto(root_url)
+        assert page.url == f"{root_url}/"
         assert page.locator(".intro-image").evaluate("img => img.complete && img.naturalWidth === 1200")
         assert page.locator(".action.primary svg").count() == 1
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -37,11 +48,15 @@ def test(browser, root_url):
                 page.locator(".intro a[download]").click()
             with ZipFile(download.value.path()) as source:
                 assert source.testzip() is None
-                for filename in ("desktop/run_desktop.bat", "docs/play/index.html", "LICENSE"):
+                for filename in ("desktop/run_desktop.bat", "docs/game.html", "LICENSE"):
                     assert f"empire-rising/{filename}" in source.namelist()
 
-        page.locator(".action.primary").click()
-        assert page.url.endswith("/docs/play/index.html")
+        play = page.locator("#play-link")
+        expect(play).to_have_attribute("href", "game")
+        with page.expect_response(f"{root_url}/game") as navigation:
+            play.click()
+        assert navigation.value.status == 200 and navigation.value.request.redirected_from is None
+        assert page.url == f"{root_url}/game"
         if name != "desktop":
             assert page.locator(".faction-card").first.evaluate("""card => {
                 const icon = card.querySelector(".faction-emblem").getBoundingClientRect();
@@ -74,14 +89,24 @@ def test(browser, root_url):
         page.close()
 
 
+def test_local_files(browser):
+    page = browser.new_page()
+    page.goto((ROOT / "docs" / "index.html").as_uri())
+    page.locator("#play-link").click()
+    assert page.url.endswith("/docs/game.html")
+    expect(page.locator("#deployButton svg")).to_be_visible()
+    page.close()
+
+
 if __name__ == "__main__":
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=ROOT)) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         try:
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
-                test(browser, f"http://127.0.0.1:{server.server_port}/docs/")
+                test(browser, f"http://127.0.0.1:{server.server_port}/docs")
+                test_local_files(browser)
                 browser.close()
         finally:
             server.shutdown()
-    print("Pages guide, Windows ZIP, and browser layout passed at desktop and mobile sizes.")
+    print("Extensionless Pages route, local HTML, Windows ZIP and responsive game passed.")

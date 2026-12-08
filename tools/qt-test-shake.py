@@ -51,13 +51,16 @@ def save(name, widget):
         assert widget.grab().save(str(folder / f"qt-{GPU_MODE}-{name}.png"))
 
 
-def test_window_controls(window, *, tool=True):
+def test_window_controls(window, *, tool=True, titled=True):
     assert window.isWindow() and window.parentWidget() is None
-    if tool:
-        assert window.windowType() == Qt.WindowType.Tool
+    assert window.windowType() == (Qt.WindowType.Tool if tool else Qt.WindowType.Window)
     flags = window.windowFlags()
-    assert flags & Qt.WindowType.FramelessWindowHint
-    assert not flags & (Qt.WindowType.WindowMinMaxButtonsHint | Qt.WindowType.WindowCloseButtonHint)
+    assert bool(flags & Qt.WindowType.WindowTitleHint) == titled
+    assert bool(flags & Qt.WindowType.FramelessWindowHint) != titled
+    assert not flags & (Qt.WindowType.WindowMinMaxButtonsHint | Qt.WindowType.WindowCloseButtonHint
+                        | Qt.WindowType.WindowSystemMenuHint)
+    if titled:
+        assert window.windowTitle() and window.windowHandle().frameMargins().top() > 0
     assert not window.close() and window.isVisible()
     if sys.platform == "win32":
         import ctypes
@@ -71,9 +74,14 @@ def test_window_controls(window, *, tool=True):
         user32.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
         assert not user32.GetWindow(handle, 4)  # GW_OWNER
         assert bool(user32.GetWindowLongW(handle, -20) & 0x80) == tool  # WS_EX_TOOLWINDOW
-        for command in (0xF020, 0xF030, 0xF060):  # Minimize, maximize, close.
+        style = user32.GetWindowLongW(handle, -16)
+        assert (style & 0x00C00000 == 0x00C00000) == titled  # WS_CAPTION
+        assert not style & 0x000B0000  # WS_SYSMENU, WS_MINIMIZEBOX, WS_MAXIMIZEBOX
+        before = window.frameGeometry()
+        for command in (0xF000, 0xF010, 0xF020, 0xF030, 0xF060):
             user32.SendMessageW(handle, 0x0112, command, 0)
             assert window.isVisible() and not window.isMinimized() and not window.isMaximized()
+            assert window.frameGeometry() == before
 
 
 def test(window, server):
@@ -84,9 +92,13 @@ def test(window, server):
     assert view.page().settings().testAttribute(accelerated) == (GPU_MODE != "software")
     wait_for(lambda: all(panel.ready for panel in window.html_windows.values()), "HTML windows did not mount")
     assert js(view, "Boolean(window.__coreBattle && document.documentElement.dataset.desktopShell)")
+    assert view.url().path() == "/game" and all(panel.url().path() == "/desktop-panel"
+                                               for panel in window.html_windows.values())
     assert not top.isVisible() and not deck.isVisible() and not pause.isVisible()
     assert js(view, "!!document.querySelector('#startScreen .control-guide svg')")
     assert not window.windowIcon().isNull()
+    assert window.windowFlags() & Qt.WindowType.WindowTitleHint
+    assert window.windowHandle().frameMargins().top() > 0
     menu_size = window.frameSize()
     save("start", window)
 
@@ -114,9 +126,9 @@ def test(window, server):
     test_window_controls(top)
     test_window_controls(deck)
     assert js(top, """document.querySelectorAll('.faction-status svg').length === 3 &&
-        !!document.querySelector('.window-caption') && !document.querySelector('.top-actions')""")
+        document.querySelector('.topbar').getBoundingClientRect().bottom <= innerHeight + 1 &&
+        !document.querySelector('.top-actions')""")
     assert js(deck, """document.querySelectorAll('.unit-card svg').length === 4 &&
-        document.querySelector('.window-caption').offsetHeight > 0 &&
         document.querySelector('.command-deck').getBoundingClientRect().bottom <= innerHeight + 1""")
 
     def state(prop):
@@ -146,7 +158,7 @@ def test(window, server):
     notices = wait_for(lambda: list(window.notices.visible) if len(window.notices.visible) == 2 else None,
                        "Each notice should have its own window")
     first, second = notices
-    test_window_controls(first)
+    test_window_controls(first, titled=False)
     assert not first.frameGeometry().intersects(second.frameGeometry())
     assert first.windowFlags() & Qt.WindowType.WindowTransparentForInput
     assert first.frameGeometry().topRight() == window.notices.bounds().topRight()
@@ -164,7 +176,8 @@ def test(window, server):
     wait_for(lambda: pause.isVisible() and window.phase == "paused", "Pause shortcut in the HTML deck did not work")
     assert not window.isVisible() and not top.isVisible() and not deck.isVisible() and not first.isVisible()
     test_window_controls(pause, tool=False)
-    assert pause.width() <= 430 and pause.height() < menu_size.height()
+    assert pause.frameSize().width() <= 430 and pause.frameSize().height() < menu_size.height()
+    assert (pause.frameGeometry().center() - area.center()).manhattanLength() <= 2
     paused_time = state("elapsed")
     QTest.qWait(1150)
     assert state("elapsed") == paused_time
@@ -248,8 +261,10 @@ def test(window, server):
     wait_for(lambda: js(view, """(() => {
         const end = document.querySelector('#endScreen');
         const bounds = end.getBoundingClientRect();
-        return end.classList.contains('is-core-demolished') &&
-            Math.abs(bounds.width - innerWidth) <= 1 && Math.abs(bounds.height - innerHeight) <= 1;
+        const caption = end.querySelector('.fullscreen-caption').getBoundingClientRect();
+        return end.classList.contains('is-core-demolished') && caption.height > 0 &&
+            Math.abs(bounds.width - innerWidth) <= 1 && Math.abs(bounds.height - innerHeight) <= 1 &&
+            caption.bottom <= end.querySelector('.end-content').getBoundingClientRect().top;
     })()"""), "The red result did not fill the WebEngine viewport")
 
     def red_frame():
@@ -265,7 +280,7 @@ def test(window, server):
     save("red-result", window)
     click(view, "#playAgainButton")
     wait_for(lambda: not window.isFullScreen() and window.phase == "start", "Red screen did not return to start")
-    print(f"HTML windows, camera, pause, minimized clock, eased resize and fullscreen passed ({GPU_MODE}); "
+    print(f"Window titles, HTML panels, camera, pause, eased resize and fullscreen passed ({GPU_MODE}); "
           f"{len(colors)} sampled colors.")
 
 

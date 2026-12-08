@@ -830,19 +830,8 @@
     panelDocument.documentElement.dataset.desktopPanel = name;
     panelWindow.addEventListener("keydown", handleGameKey);
     panelDocument.addEventListener("contextmenu", (event) => event.preventDefault());
-    let measured;
-    if (name === "pause") {
-      panelDocument.body.append(content);
-      measured = content.querySelector(".compact-modal");
-    } else {
-      const frame = panelDocument.createElement("div");
-      const caption = panelDocument.createElement("header");
-      caption.className = "window-caption";
-      caption.textContent = name === "status" ? "\u6218\u573a\u72b6\u6001" : "\u6218\u672f\u653e\u7f6e\u680f";
-      frame.append(caption, content);
-      panelDocument.body.append(frame);
-      measured = frame;
-    }
+    panelDocument.body.append(content);
+    const measured = name === "pause" ? content.querySelector(".compact-modal") : content;
     const reportHeight = () => desktopBridge.reportPanel(
       name, panelWindow.innerWidth, Math.ceil(measured.getBoundingClientRect().height)
     );
@@ -857,7 +846,7 @@
     resizeRequested = true;
     window.__coreBattleAttachPanel = attachDesktopPanel;
     for (const name of ["status", "placement", "pause"]) {
-      window.open(`desktop_panel.html?panel=${name}`, `corebattle-${name}`);
+      window.open(`desktop-panel?panel=${name}`, `corebattle-${name}`);
     }
     desktopBridge.suspended.connect((suspended) => {
       desktopSuspended = suspended;

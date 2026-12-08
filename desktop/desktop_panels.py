@@ -3,7 +3,7 @@
 import sys
 from collections import deque
 
-from PySide6.QtCore import QObject, QRect, Qt, QTimer
+from PySide6.QtCore import QObject, QRect, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QRegion
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QLabel, QWidget
@@ -13,6 +13,7 @@ if sys.platform == "win32":
 
 
 FRAMELESS = Qt.WindowType.FramelessWindowHint | Qt.WindowType.CustomizeWindowHint
+TITLE_ONLY = Qt.WindowType.WindowTitleHint | Qt.WindowType.CustomizeWindowHint
 TOOL = Qt.WindowType.Tool | FRAMELESS
 SC_SIZE, SC_MOVE, SC_MINIMIZE, SC_MAXIMIZE, SC_CLOSE = 0xF000, 0xF010, 0xF020, 0xF030, 0xF060
 
@@ -38,13 +39,23 @@ class ManagedWindow:
 class HtmlWindow(ManagedWindow, QWebEngineView):
     def __init__(self, title: str, css_height: int = 0, *, tool: bool = True) -> None:
         super().__init__(None)
-        self.setWindowFlags(TOOL if tool else Qt.WindowType.Window | FRAMELESS)
+        self.setWindowFlags((Qt.WindowType.Tool if tool else Qt.WindowType.Window) | TITLE_ONLY)
         self.setWindowTitle(title)
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, tool)
         self.page().setBackgroundColor(QColor("#151a15"))
         self.css_height = css_height
         self.ready = False
+        self.winId()
+
+    @property
+    def frame_padding(self) -> QSize:
+        return self.frameSize() - self.size()
+
+    def set_frame_size(self, size: QSize) -> None:
+        client = (size - self.frame_padding).expandedTo(QSize(1, 1))
+        if self.minimumSize() != client or self.maximumSize() != client:
+            self.setFixedSize(client)
 
 
 class NoticeWindow(ManagedWindow, QLabel):

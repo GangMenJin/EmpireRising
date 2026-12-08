@@ -175,7 +175,7 @@ def test_red_result(page, url, *, fallback=False):
 if __name__ == "__main__":
     server = AssetServer(APP_ROOT)
     server.start()
-    url = f"http://127.0.0.1:{server.port}/index.html?debug=1"
+    url = f"http://127.0.0.1:{server.port}/game?debug=1"
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()

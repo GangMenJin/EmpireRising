@@ -5,7 +5,7 @@ A three-faction, real-time strategy game built with HTML Canvas and a Qt WebEngi
 | Path | Contents |
 | --- | --- |
 | `docs/` | GitHub Pages guide, browser game and Windows download |
-| `docs/play/` | The same game assets used by the browser and desktop builds |
+| `docs/game.html`, `docs/play/` | The same game page and assets used by the browser and desktop builds |
 | `desktop/` | Windows launcher, PySide6 shell and download builder |
 | `mobile/` | Reserved for a future native mobile client; touch works in the browser today |
 
@@ -23,7 +23,7 @@ The desktop build uses GPU acceleration when supported. Pass `--software` to sel
 software rendering or `--enable-gpu` to try GPU rendering with Chromium's blocklist bypassed.
 A startup renderer failure falls back to software for that launch only.
 
-Open `docs/play/index.html` in a browser to play without Python. On the desktop, the status
+Open `docs/game.html` in a browser to play without Python. On the desktop, the status
 and placement bars appear in separate windows during battle and follow the main window
 when it is minimized or restored. Press `P` to pause or resume. `Esc` cancels an armed
 placement first. The start and pause screens include the full control guide.
@@ -39,7 +39,9 @@ python desktop/build_download.py
 Commit the archive along with its sources. In the repository's **Settings > Pages**,
 select **Deploy from a branch**, choose `main` and `/docs`, and save. The site uses
 relative links for the guide, browser game, and ZIP so that it also works at a
-project URL below the domain root.
+project URL below the domain root. Open the site at `https://<user>.github.io/<repository>`
+and the browser game at `https://<user>.github.io/<repository>/game`. GitHub Pages may
+append a slash to the site root, but the game link needs neither `.html` nor a final slash.
 
 ## Verification
 
