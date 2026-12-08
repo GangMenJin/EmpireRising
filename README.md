@@ -35,7 +35,7 @@ python desktop/desktop_app.py
 
 ## 发布到 GitHub Pages
 
-更新运行文件或本 README 后，重新生成 Windows 源码包，并将压缩包与源码一并提交：
+更新运行文件、本 README 或许可文件后，重新生成 Windows 源码包，并将压缩包与源码一并提交：
 
 ```powershell
 python desktop/build_download.py
@@ -57,4 +57,4 @@ python tools/test-pages.py
 
 ## 许可证
 
-版权所有 (C) 2026 Empire Rising 贡献者。本项目仅按 GNU 通用公共许可证第 3 版（`GPL-3.0-only`）发布，不提供任何担保。详见 [LICENSE](LICENSE)，第三方依赖的许可证见 [第三方许可声明](THIRD_PARTY_NOTICES.md)。
+版权所有 (C) 2026 Empire Rising 贡献者。本项目采用 Apache 许可证 2.0 版（`Apache-2.0`），不提供任何担保。详见 [LICENSE](LICENSE)。第三方依赖仍按各自的许可证发布，详见 [第三方许可声明](THIRD_PARTY_NOTICES.md)。

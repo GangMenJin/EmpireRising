@@ -48,8 +48,11 @@ def test(browser, root_url):
                 page.locator(".intro a[download]").click()
             with ZipFile(download.value.path()) as source:
                 assert source.testzip() is None
-                for filename in ("desktop/run_desktop.bat", "docs/game.html", "LICENSE"):
+                for filename in ("desktop/run_desktop.bat", "docs/game.html"):
                     assert f"empire-rising/{filename}" in source.namelist()
+                for filename in ("LICENSE", "README.md", "THIRD_PARTY_NOTICES.md", "docs/play/lucide.LICENSE"):
+                    bundled = source.read(f"empire-rising/{filename}")
+                    assert bundled == (ROOT / filename).read_bytes().replace(b"\r\n", b"\n"), filename
 
         play = page.locator("#play-link")
         expect(play).to_have_attribute("href", "game")
