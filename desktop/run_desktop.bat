@@ -1,6 +1,12 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+where python >nul 2>&1
+if errorlevel 1 (
+  echo Python 3.10 or later is required. Install Python and add it to PATH.
+  pause
+  exit /b 1
+)
 if /i "%~1"=="software" set "CORE_BATTLE_SOFTWARE=1"
 if /i "%~1"=="enable-gpu" set "CORE_BATTLE_FORCE_GPU=1"
 python -c "import PySide6.QtWebEngineWidgets" >nul 2>&1

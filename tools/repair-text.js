@@ -9,7 +9,7 @@ const edit = (name, entries) => {
   fs.writeFileSync(name, source, "utf8");
 };
 
-let html = fs.readFileSync("index.html", "utf8");
+let html = fs.readFileSync("docs/play/index.html", "utf8");
 
 const htmlEntries = [
   ["title", "<title>?????</title>", "<title>\\u809b\\u95e8\\u7d27\\u5927\\u6218</title>"],
@@ -55,9 +55,9 @@ for (const [label, from, to] of htmlEntries) {
   html = html.split(from).join(escapedTo);
 }
 html = html.replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => `&#x${hex.toUpperCase()};`);
-fs.writeFileSync("index.html", html, "utf8");
+fs.writeFileSync("docs/play/index.html", html, "utf8");
 
-let game = fs.readFileSync("game.js", "utf8");
+let game = fs.readFileSync("docs/play/game.js", "utf8");
 
 const gameEntries = [
   ["gang name", "id: \"gang\", name: \"???\"", "id: \"gang\", name: \"\\u809b\\u95e8\\u7d27\""],
@@ -127,6 +127,6 @@ for (const [label, from, to] of gameEntries) {
   if (!game.includes(from)) throw new Error(`game.js missing ${label}: ${from}`);
   game = game.split(from).join(to);
 }
-fs.writeFileSync("game.js", game, "utf8");
+fs.writeFileSync("docs/play/game.js", game, "utf8");
 
 console.log("Text restored.");

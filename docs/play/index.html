@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#121510">
   <title>&#x809B;&#x95E8;&#x7D27;&#xFF1A;&#x5E1D;&#x56FD;&#x5D1B;&#x8D77;</title>
-  <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="styles.css?v=20261207-13">
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css?v=20261208">
   <script src="lucide.min.js?v=20261203-4"></script>
-  <script src="game.js?v=20261207-13" defer></script>
+  <script src="game.js?v=20261208" defer></script>
 </head>
 <body>
   <div class="app" id="app">
@@ -27,7 +27,7 @@
       </div>
 
       <div class="top-actions">
-        <button class="icon-button" id="muteButton" type="button" aria-label="&#x9759;&#x97F3;" title="&#x9759;&#x97F3;">
+        <button class="icon-button" id="muteButton" type="button" data-sound-toggle aria-label="&#x9759;&#x97F3;" title="&#x9759;&#x97F3;">
           <i data-lucide="volume-2"></i>
         </button>
         <button class="icon-button" id="pauseButton" type="button" aria-label="&#x6682;&#x505C;" title="&#x6682;&#x505C;">
@@ -147,6 +147,14 @@
           </div>
           <div class="difficulty-select" id="difficultySelect" role="radiogroup" aria-label="&#x5939;&#x7D27;&#x7A0B;&#x5EA6;"></div>
         </div>
+        <div class="screen-controls">
+          <details class="control-guide">
+            <summary><i data-lucide="keyboard"></i><span>&#x64CD;&#x4F5C;&#x8BF4;&#x660E;</span></summary>
+          </details>
+          <button class="icon-button" type="button" data-sound-toggle aria-label="&#x9759;&#x97F3;" title="&#x9759;&#x97F3;">
+            <i data-lucide="volume-2"></i>
+          </button>
+        </div>
         <div class="start-footer">
           <div class="selected-brief">
             <span class="brief-mark" id="briefMark"><i data-lucide="shield"></i></span>
@@ -173,6 +181,14 @@
         <button class="primary-button" id="resumeButton" type="button">
           <i data-lucide="play"></i><span>&#x7EE7;&#x7EED;&#x6218;&#x6597;</span>
         </button>
+        <div class="screen-controls">
+          <details class="control-guide">
+            <summary><i data-lucide="keyboard"></i><span>&#x64CD;&#x4F5C;&#x8BF4;&#x660E;</span></summary>
+          </details>
+          <button class="icon-button" type="button" data-sound-toggle aria-label="&#x9759;&#x97F3;" title="&#x9759;&#x97F3;">
+            <i data-lucide="volume-2"></i>
+          </button>
+        </div>
         <button class="text-button" id="pauseRestartButton" type="button">&#x8FD4;&#x56DE;&#x9635;&#x8425;&#x9009;&#x62E9;</button>
       </div>
     </section>
@@ -198,5 +214,14 @@
       </div>
     </section>
   </div>
+  <template id="controlGuide">
+    <dl>
+      <div><dt><kbd>P</kbd></dt><dd>&#x6682;&#x505C;&#x6216;&#x7EE7;&#x7EED;</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>&#x4F18;&#x5148;&#x53D6;&#x6D88;&#x653E;&#x7F6E;&#xFF0C;&#x5426;&#x5219;&#x6682;&#x505C;&#x6216;&#x7EE7;&#x7EED;</dd></div>
+      <div><dt><kbd>1</kbd>&nbsp;&ndash;&nbsp;<kbd>4</kbd> / <kbd>Space</kbd></dt><dd>&#x6D3E;&#x5175; / &#x91CA;&#x653E;&#x7EDD;&#x6280;</dd></div>
+      <div><dt>&#x9F20;&#x6807;</dt><dd>&#x60AC;&#x505C;&#x67E5;&#x770B;&#xFF0C;&#x5DE6;&#x952E;&#x653E;&#x7F6E;&#x6216;&#x4E0B;&#x4EE4;&#xFF0C;&#x62D6;&#x52A8;&#x5E73;&#x79FB;&#xFF0C;&#x6EDA;&#x8F6E;&#x7F29;&#x653E;&#xFF0C;&#x53F3;&#x952E;&#x53D6;&#x6D88;</dd></div>
+      <div><dt>&#x89E6;&#x5C4F;</dt><dd>&#x70B9;&#x6309;&#x653E;&#x7F6E;&#x6216;&#x4E0B;&#x4EE4;&#xFF0C;&#x62D6;&#x52A8;&#x5E73;&#x79FB;&#xFF0C;&#x53CC;&#x6307;&#x7F29;&#x653E;</dd></div>
+    </dl>
+  </template>
 </body>
 </html>

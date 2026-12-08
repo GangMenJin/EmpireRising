@@ -7,7 +7,7 @@ import sys
 
 from playwright.sync_api import expect, sync_playwright
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "desktop"))
 
 from desktop_app import APP_ROOT, AssetServer
 
@@ -47,6 +47,19 @@ def assert_canvas(page, budget):
 
 def test_mouse(page, url):
     canvas = deploy(page, url)
+    population = page.evaluate("window.__coreBattle.state().population")
+    page.locator(".unit-card").first.click()
+    assert page.evaluate("window.__coreBattle.state().population") > population
+    page.evaluate("window.__coreBattle.centerCamera(0.5, 0.5)")
+    bounds = canvas.bounding_box()
+    x, y = bounds["x"] + bounds["width"] * 0.52, bounds["y"] + bounds["height"] * 0.46
+    before = page.evaluate("window.__coreBattle.getCameraView()")
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x - 110, y - 50, steps=6)
+    page.mouse.up()
+    after = page.evaluate("window.__coreBattle.getCameraView()")
+    assert abs(after["x"] - before["x"] - 110) < 2 and abs(after["y"] - before["y"] - 50) < 2
     page.evaluate("window.__coreBattle.centerCamera(0.16, 0.52)")
     box = canvas.bounding_box()
     home = page.evaluate("""() => {
@@ -130,6 +143,35 @@ def test_touch(context, page, url):
     save(page, "mobile-battle")
 
 
+def test_red_result(page, url, *, fallback=False):
+    canvas = deploy(page, url)
+    if fallback:
+        page.evaluate("() => { Element.prototype.requestFullscreen = () => Promise.reject(new TypeError()); }")
+    page.locator("#demolishButton").click()
+    bounds = canvas.bounding_box()
+    target = page.evaluate("""() => {
+      const game = window.__coreBattle;
+      const core = game.state().cores.find(({ faction }) => faction === "gang");
+      return game.worldToScreen(core.x, core.y);
+    }""")
+    page.mouse.click(bounds["x"] + target["x"], bounds["y"] + target["y"])
+    screen = page.locator("#endScreen")
+    expect(screen).to_have_class("modal-screen end-screen is-core-demolished is-open")
+    if not fallback:
+        page.wait_for_function("document.fullscreenElement?.id === 'endScreen'")
+    assert screen.evaluate("""element => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      const copy = element.querySelector(".result-copy").getBoundingClientRect();
+      const button = element.querySelector("#playAgainButton").getBoundingClientRect();
+      return x === 0 && y === 0 && width === innerWidth && height === innerHeight &&
+             copy.bottom < button.top && button.bottom <= innerHeight;
+    }""")
+    save(page, "red-result-fallback" if fallback else "red-result")
+    page.locator("#playAgainButton").click()
+    expect(page.locator("#startScreen")).to_be_visible()
+    page.wait_for_function("document.fullscreenElement === null")
+
+
 if __name__ == "__main__":
     server = AssetServer(APP_ROOT)
     server.start()
@@ -141,14 +183,16 @@ if __name__ == "__main__":
             desktop = browser.new_page(viewport={"width": 1440, "height": 900}, device_scale_factor=2)
             desktop.on("pageerror", lambda error: errors.append(str(error)))
             test_mouse(desktop, url)
+            test_red_result(desktop, url)
             desktop.close()
             context = browser.new_context(viewport={"width": 390, "height": 844},
                                           device_scale_factor=3, has_touch=True, is_mobile=True)
             mobile = context.new_page()
             mobile.on("pageerror", lambda error: errors.append(str(error)))
             test_touch(context, mobile, url)
+            test_red_result(mobile, url, fallback=True)
             browser.close()
             assert not errors, errors
-        print("Mouse hover, pointer-anchored zoom, panning, placement, and mobile tap/pinch passed.")
+        print("Mouse hover, zoom, post-deploy panning, touch gestures and fullscreen/fallback passed.")
     finally:
         server.stop()

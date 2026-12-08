@@ -198,7 +198,6 @@
   let playerFactionId = null;
   let gameState = "start";
   let muted = false;
-  let startedAt = 0;
   let elapsed = 0;
   let toastTimer = 0;
   let countdownTimer = 0;
@@ -231,7 +230,9 @@
   let goldenCicadaClicks = 0;
   let lastDemolishToggleAt = -Infinity;
   let desktopBridge = null;
-  let desktopHudSignature = "";
+  let desktopSession = "";
+  let desktopSuspended = false;
+  const desktopPanels = new Set();
   let crisisLevel = 0;
   let battlePressure = 0;
   let pressureAtmosphereClock = 0;
@@ -795,50 +796,58 @@
     if (element.textContent !== text) element.textContent = text;
   }
 
-  function publishDesktopHud() {
+  function publishDesktopSession() {
     if (!desktopBridge) return;
-    const active = Boolean(playerFactionId);
-    const faction = factionById[playerFactionId || selectedFactionId];
     const home = cores.find((core) => core.faction === playerFactionId);
-    const unitCards = refs.unitGrid.children;
-    const buildCards = refs.buildGrid.children;
-    const army = { gang: 0, fur: 0, thanos: 0 };
-    for (const unit of units) if (!unit.dead) army[unit.faction] += 1;
-    const cardState = (id, def, card, index = -1) => ({
-      id, name: def.name, icon: def.icon, cost: def.cost,
-      tip: index < 0 ? card?.getAttribute("aria-label") : `${def.name} \u00b7 ${def.role} [${index + 1}]`,
-      active: Boolean(card?.classList.contains("is-active")),
-      available: Boolean(card && !card.classList.contains("is-disabled"))
-    });
-    const hud = {
-      mode: gameState, muted, health: home ? home.hp / home.maxHp : 1,
-      phase: gameState === "paused" ? "\u5df2\u6682\u505c"
-        : gameState === "ended" ? "\u6218\u6597\u7ed3\u675f" : refs.phaseLabel.textContent,
-      time: active ? formatTime(elapsed) : "--:--",
-      cores: factions.map((entry) => {
-        const core = cores.find((item) => item.faction === entry.id);
-        return { name: entry.name, color: entry.color, player: entry.id === playerFactionId,
-          hp: Math.ceil(core?.hp ?? 0), maxHp: core?.maxHp ?? 1600, army: army[entry.id] };
-      }),
-      resource: active ? Math.floor(resource) : 0,
-      income: active ? income : 0,
-      population: active ? refs.populationValue.textContent : "0/15",
-      level: active ? refs.levelValue.textContent : "LV.1",
-      levelCost: active ? refs.levelCost.textContent : "\u5347\u7ea7 210",
-      canUpgrade: active && !refs.levelButton.classList.contains("is-disabled"),
-      skill: { name: faction.skillName, icon: faction.skillIcon, tip: faction.skillDescription,
-        charge: active ? refs.skillCharge.textContent : "0%", ready: active && skillCharge >= 100 },
-      units: faction.units.map((def, index) => cardState(def.id, def, unitCards[index], index)),
-      builds: Object.entries(BUILDING_TYPES).map(([id, def], index) => cardState(id, def, buildCards[index])),
-      demolish: { id: "demolish", name: refs.demolishButton.querySelector("span").textContent,
-        icon: goldenCicada ? "sparkles" : "trash-2", active: demolishMode,
-        tip: refs.demolishButton.getAttribute("aria-label") }
-    };
-    const signature = JSON.stringify(hud);
-    if (signature !== desktopHudSignature) {
-      desktopHudSignature = signature;
-      desktopBridge.syncHud(hud);
+    const health = home ? home.hp / home.maxHp : 1;
+    const phase = gameState === "ended" && refs.endScreen.classList.contains("is-core-demolished")
+      ? "demolished" : gameState;
+    const signature = `${phase}:${health}`;
+    if (signature !== desktopSession) {
+      desktopSession = signature;
+      desktopBridge.syncSession(phase, health);
     }
+  }
+
+  function attachDesktopPanel(panelWindow) {
+    const url = new URL(panelWindow.location.href);
+    const name = url.searchParams.get("panel");
+    if (url.origin !== window.location.origin || panelWindow.opener !== window || desktopPanels.has(name)) return;
+    let content;
+    if (name === "status") {
+      content = document.querySelector(".topbar");
+      content.querySelector(".top-actions").remove();
+      content.append(refs.factionRail);
+    } else if (name === "placement") {
+      content = document.querySelector(".command-deck");
+    } else if (name === "pause") {
+      content = refs.pauseScreen;
+    } else return;
+
+    // Adopt the existing nodes so listeners and live game references stay intact.
+    desktopPanels.add(name);
+    const panelDocument = panelWindow.document;
+    panelDocument.documentElement.dataset.desktopPanel = name;
+    panelWindow.addEventListener("keydown", handleGameKey);
+    panelDocument.addEventListener("contextmenu", (event) => event.preventDefault());
+    let measured;
+    if (name === "pause") {
+      panelDocument.body.append(content);
+      measured = content.querySelector(".compact-modal");
+    } else {
+      const frame = panelDocument.createElement("div");
+      const caption = panelDocument.createElement("header");
+      caption.className = "window-caption";
+      caption.textContent = name === "status" ? "\u6218\u573a\u72b6\u6001" : "\u6218\u672f\u653e\u7f6e\u680f";
+      frame.append(caption, content);
+      panelDocument.body.append(frame);
+      measured = frame;
+    }
+    const reportHeight = () => desktopBridge.reportPanel(
+      name, panelWindow.innerWidth, Math.ceil(measured.getBoundingClientRect().height)
+    );
+    new panelWindow.ResizeObserver(reportHeight).observe(measured);
+    reportHeight();
   }
 
   function connectDesktop() {
@@ -846,27 +855,19 @@
     desktopBridge = window.__coreBattleDesktopBridge;
     document.documentElement.dataset.desktopShell = "pyside6";
     resizeRequested = true;
-    const icons = new Set(["volume-2", "volume-x", "pause", "play", "rotate-ccw", "arrow-up-circle", "trash-2", "sparkles"]);
-    for (const faction of factions) {
-      icons.add(faction.skillIcon);
-      for (const unit of faction.units) icons.add(unit.icon);
+    window.__coreBattleAttachPanel = attachDesktopPanel;
+    for (const name of ["status", "placement", "pause"]) {
+      window.open(`desktop_panel.html?panel=${name}`, `corebattle-${name}`);
     }
-    for (const building of Object.values(BUILDING_TYPES)) icons.add(building.icon);
-    desktopBridge.loadIcons(Object.fromEntries([...icons]
-      .map((name) => [name, window.lucide?.icons[iconName(name)]]).filter(([, shapes]) => shapes)));
-    desktopBridge.command.connect((action, id) => {
-      if (action === "unit") deployPlayerUnit(id);
-      else if (action === "build") armBuilding(id);
-      else {
-        const button = { mute: refs.muteButton, pause: refs.pauseButton, restart: refs.restartButton,
-          upgrade: refs.levelButton, skill: refs.skillButton, demolish: refs.demolishButton }[action];
-        button?.click();
-      }
+    desktopBridge.suspended.connect((suspended) => {
+      desktopSuspended = suspended;
+      lastFrame = performance.now();
+      if (suspended) clearPointerInput();
     });
     window.addEventListener(WINDOW_HIT_EVENT, ({ detail }) => {
       if (detail?.kind === "core") desktopBridge.reportCoreHit(Math.round(detail.strength));
     });
-    publishDesktopHud();
+    publishDesktopSession();
   }
 
   function resizeCanvas() {
@@ -1054,7 +1055,6 @@
     refs.briefMark.innerHTML = `<i data-lucide="${faction.icon}"></i>`;
     refs.briefMark.style.color = faction.color;
     renderIcons(refs.briefMark);
-    publishDesktopHud();
     tone(390, 0.04, "triangle", 0.012, 60);
   }
 
@@ -1063,10 +1063,10 @@
     refs.playerFactionLabel.textContent = faction.name;
     refs.playerFactionLabel.style.color = faction.color;
     refs.unitGrid.innerHTML = faction.units.map((unit, index) => `
-      <button class="unit-card" type="button" data-unit="${unit.id}" data-unlock="${index <= 1 ? 1 : index === 2 ? 2 : 3}" style="--unit-color:${faction.color}">
+      <button class="unit-card" type="button" data-unit="${unit.id}" data-unlock="${Math.max(1, index)}" style="--unit-color:${faction.color}">
         <span class="unit-top"><span class="unit-glyph"><i data-lucide="${unit.icon}"></i></span><span class="unit-cost">${unit.cost}</span></span>
         <span class="unit-name">${unit.name}</span>
-        <span class="unit-meta"><span>${unit.role}</span><span class="key-hint">${index + 1}</span></span>
+        <span class="unit-meta"><span>${unit.role}</span><span class="key-hint">${index + 1}</span><span class="unit-unlock">L${Math.max(1, index)}</span></span>
       </button>
     `).join("");
     refs.unitGrid.querySelectorAll(".unit-card").forEach((card) => {
@@ -1146,7 +1146,6 @@
       : "\u62c6\u9664";
     refs.demolishButton.querySelector("span").textContent = label;
     refs.demolishButton.setAttribute("aria-label", goldenCicada ? "\u91d1\u87fe\uff1a\u4e00\u6b21\u62c6\u9664\u4efb\u610f\u58eb\u5175\u3001\u5efa\u7b51\u4e0e\u654c\u65b9\u6838\u5fc3" : label);
-    publishDesktopHud();
   }
 
   function unlockGoldenCicada() {
@@ -1522,7 +1521,7 @@
     battlePressure = 0;
     pressureAtmosphereClock = 0;
     elapsed = 0;
-    startedAt = performance.now();
+    lastFrame = performance.now();
     factionEconomy = { gang: 100, fur: 100, thanos: 100 };
     aiStrategies = Object.fromEntries(factions.map((faction) => [faction.id, {
       deployClock: random(0.2, 1.2),
@@ -1584,6 +1583,7 @@
   }
 
   function resetToStart() {
+    if (document.fullscreenElement === refs.endScreen) document.exitFullscreen().catch(() => {});
     gameState = "start";
     desktopBridge?.clearNotices();
     clearHover();
@@ -1637,19 +1637,18 @@
       refs.crisisOverlay.style.setProperty("--crisis", "0");
       refs.crisisOverlay.classList.remove("is-critical");
     }
-    publishDesktopHud();
+    publishDesktopSession();
     draw(0);
   }
 
   function pauseGame() {
     if (gameState !== "playing") return;
     gameState = "paused";
-    clearHover();
-    cancelCameraDrag();
+    clearPointerInput();
     refs.pauseScreen.classList.add("is-open");
     refs.pauseButton.innerHTML = `<i data-lucide="play"></i>`;
     renderIcons(refs.pauseButton);
-    publishDesktopHud();
+    publishDesktopSession();
   }
 
   function resumeGame() {
@@ -1659,7 +1658,7 @@
     refs.pauseButton.innerHTML = `<i data-lucide="pause"></i>`;
     renderIcons(refs.pauseButton);
     lastFrame = performance.now();
-    publishDesktopHud();
+    publishDesktopSession();
   }
 
   function spawnUnit(factionId, unitDef, atX, atY, silent = false) {
@@ -2953,7 +2952,6 @@
     if (gameState === "ended") return;
     gameState = "ended";
     clearHover();
-    elapsed = (performance.now() - startedAt) / 1000;
     const playerWon = winner === playerFactionId;
     const coreDemolished = reason === "demolished";
     const playerCoreDemolished = coreDemolished && winner !== playerFactionId;
@@ -2962,6 +2960,7 @@
     const winnerName = winner ? factionById[winner].name : "";
     refs.endScreen.classList.toggle("is-core-demolished", coreDemolished);
     refs.endScreen.classList.add("is-open");
+    if (coreDemolished && !desktopBridge) refs.endScreen.requestFullscreen?.()?.catch(() => {});
     refs.endEyebrow.textContent = territoryVictory ? "TERRITORY ASCENDANCY" : playerWon ? "BATTLE COMPLETE" : coreDemolished ? "CORE DISMANTLED" : "CORE LOST";
     refs.endTitle.textContent = territoryVictory
       ? (playerWon ? "\u56fd\u571f\u5f52\u4f60" : `${winnerName} \u7edf\u6cbb\u5927\u9646`)
@@ -3338,6 +3337,8 @@
     const isTouch = event.pointerType === "touch";
     const panOnly = event.button === 1 && !isTouch;
     if (gameState !== "playing" || pinchState.active || (event.button !== 0 && !panOnly)) return;
+    // An up event can be lost when focus switches between the deck and the battlefield.
+    if (!isTouch && activePointers.has(event.pointerId)) cancelCameraDrag(event.pointerId);
     if (activePointers.has(event.pointerId) || (activePointers.size
         && (!isTouch || [...activePointers.values()].some((pointer) => pointer.type !== "touch")))) return;
     event.preventDefault();
@@ -3547,6 +3548,10 @@
     const worldPoint = screenToWorld(x, y);
     trackHover(event, x, y);
     const tracked = activePointers.get(event.pointerId);
+    if (tracked?.type === "mouse" && event.isTrusted && !(event.buttons & (pointerState.panOnly ? 4 : 1))) {
+      cancelCameraDrag(event.pointerId);
+      return;
+    }
     if (tracked) {
       tracked.x = x;
       tracked.y = y;
@@ -3805,7 +3810,7 @@
     const leader = cores.filter((core) => core.active).sort((a, b) => b.hp - a.hp)[0];
     if (leader) setText(refs.phaseLabel, leader.faction === playerFactionId ? "\u6211\u65b9\u4f18\u52bf" : "\u4e09\u65b9\u4ea4\u6218\u4e2d");
     setText(refs.timerValue, formatTime(elapsed));
-    publishDesktopHud();
+    publishDesktopSession();
   }
 
   function updateTerritoryBadge(faction) {
@@ -3823,7 +3828,6 @@
 
   function update(dt) {
     if (gameState === "playing") {
-      elapsed = (performance.now() - startedAt) / 1000;
       updateEconomy(dt);
       refreshAiFocus();
       aiBuildEconomy(dt);
@@ -4872,11 +4876,14 @@
 
   function frame(timestamp) {
     requestAnimationFrame(frame);
-    const dt = clamp((timestamp - lastFrame) / 1000, 0, 0.05);
+    const seconds = Math.max(0, (timestamp - lastFrame) / 1000);
     lastFrame = timestamp;
+    if (desktopSuspended || (desktopBridge && document.hidden)) return;
+    const dt = Math.min(seconds, 0.05);
     try {
       if (resizeRequested) resizeCanvas();
       const wasMoving = gameState === "playing" || (gameState === "ended" && (shake > 0 || effects.length || particles.length));
+      if (gameState === "playing") elapsed += seconds;
       update(dt);
       if (wasMoving || redrawRequested || cameraRevision !== renderedCameraRevision) draw(dt, timestamp);
     } catch (error) {
@@ -4884,6 +4891,28 @@
         renderErrorLogged = true;
         console.error("Battle frame failed", error);
       }
+    }
+  }
+
+  function clearPointerInput() {
+    clearHover();
+    cancelCameraDrag();
+    cancelMinimapDrag();
+  }
+
+  function handleGameKey(event) {
+    if (event.ctrlKey || event.altKey || event.metaKey || event.isComposing || desktopSuspended) return;
+    const escape = event.key === "Escape";
+    if (escape || event.code === "KeyP" || event.key.toLowerCase() === "p") {
+      if (event.repeat || (gameState !== "playing" && gameState !== "paused")) return;
+      event.preventDefault();
+      if (gameState === "paused") resumeGame();
+      else if (!escape || !cancelPlacement()) pauseGame();
+    } else if (keys[event.key] !== undefined && gameState === "playing") {
+      deployPlayerUnit(factionById[playerFactionId].units[keys[event.key]].id);
+    } else if (event.key === " " && gameState === "playing") {
+      event.preventDefault();
+      triggerSkill();
     }
   }
 
@@ -4906,7 +4935,7 @@
     });
     canvas.addEventListener("pointercancel", (event) => cancelCameraDrag(event.pointerId));
     canvas.addEventListener("lostpointercapture", (event) => {
-      if (activePointers.has(event.pointerId)) cancelCameraDrag(event.pointerId);
+      if (activePointers.has(event.pointerId) && !canvas.hasPointerCapture(event.pointerId)) cancelCameraDrag(event.pointerId);
     });
     refs.demolishButton.addEventListener("click", toggleDemolishMode);
     if (!("PointerEvent" in window)) {
@@ -4951,46 +4980,38 @@
       });
     });
     document.addEventListener("contextmenu", (event) => event.preventDefault());
-    refs.muteButton.addEventListener("click", () => {
+    const controls = document.getElementById("controlGuide");
+    document.querySelectorAll(".control-guide").forEach((guide) => guide.append(controls.content.cloneNode(true)));
+    const soundButtons = document.querySelectorAll("[data-sound-toggle]");
+    const toggleSound = () => {
       muted = !muted;
-      refs.muteButton.innerHTML = `<i data-lucide="${muted ? "volume-x" : "volume-2"}"></i>`;
-      refs.muteButton.setAttribute("aria-label", muted ? "\u6253\u5f00\u58f0\u97f3" : "\u9759\u97f3");
-      refs.muteButton.setAttribute("title", muted ? "\u6253\u5f00\u58f0\u97f3" : "\u9759\u97f3");
-      renderIcons(refs.muteButton);
-      publishDesktopHud();
-      if (!muted) tone(440, 0.06, "triangle", 0.02);
-    });
-    refs.resetOrderButton.addEventListener("click", () => clearOrder(true));
-    window.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") {
-        if (gameState === "playing" && !cancelPlacement()) pauseGame();
-        else if (gameState === "paused") resumeGame();
-      } else if (keys[event.key] !== undefined && gameState === "playing") {
-        deployPlayerUnit(factionById[playerFactionId].units[keys[event.key]].id);
-      } else if (event.key === " " && gameState === "playing") {
-        event.preventDefault();
-        triggerSkill();
+      const label = muted ? "\u6062\u590d\u58f0\u97f3" : "\u9759\u97f3";
+      for (const button of soundButtons) {
+        if (!button.isConnected) continue;
+        button.innerHTML = `<i data-lucide="${muted ? "volume-x" : "volume-2"}"></i>`;
+        button.setAttribute("aria-label", label);
+        button.setAttribute("title", label);
+        renderIcons(button);
       }
-    });
+      if (!muted) tone(440, 0.06, "triangle", 0.02);
+    };
+    soundButtons.forEach((button) => button.addEventListener("click", toggleSound));
+    refs.resetOrderButton.addEventListener("click", () => clearOrder(true));
+    window.addEventListener("keydown", handleGameKey);
     const requestResize = () => { resizeRequested = true; };
     if ("ResizeObserver" in window) new ResizeObserver(requestResize).observe(refs.stage);
     window.addEventListener("resize", requestResize);
-    window.addEventListener("blur", () => {
-      clearHover();
-      cancelCameraDrag();
-      cancelMinimapDrag();
-    });
+    window.addEventListener("blur", clearPointerInput);
     document.addEventListener("visibilitychange", () => {
+      lastFrame = performance.now();
       if (document.hidden) {
-        clearHover();
-        cancelCameraDrag();
-        cancelMinimapDrag();
-        if (gameState === "playing") pauseGame();
+        clearPointerInput();
+        if (!desktopBridge && gameState === "playing") pauseGame();
       }
     });
+    renderIcons();
     window.addEventListener("corebattle:desktop-ready", connectDesktop);
     connectDesktop();
-    renderIcons();
   }
 
   initFactionInputs();
@@ -5006,7 +5027,7 @@
     window.__coreBattle = {
       state: () => ({
         gameState, playerFactionId, difficulty: activeDifficultyId, level, houseCount, towerCount, mineCount, crisisLevel, battlePressure,
-        resource, population: playerPopulation(), populationCap: maxPopulation(),
+        resource, elapsed, population: playerPopulation(), populationCap: maxPopulation(),
         camera: {
           x: cameraX, y: cameraY, zoom: cameraZoom, revision: cameraRevision, renderedRevision: renderedCameraRevision,
           viewport: { ...viewport }

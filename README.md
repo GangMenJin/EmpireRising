@@ -1,27 +1,45 @@
 # Empire Rising
 
-## Run on Windows
+A three-faction, real-time strategy game built with HTML Canvas and a Qt WebEngine desktop shell.
 
-Launch `run_desktop.bat`, or run `python desktop_app.py` after installing `requirements.txt`.
-The launcher starts a local asset server itself. Opening `index.html` in a browser still runs
-the single-page version, including touch controls.
+| Path | Contents |
+| --- | --- |
+| `docs/` | GitHub Pages guide, browser game and Windows download |
+| `docs/play/` | The same game assets used by the browser and desktop builds |
+| `desktop/` | Windows launcher, PySide6 shell and download builder |
+| `mobile/` | Reserved for a future native mobile client; touch works in the browser today |
 
-The desktop app uses hardware acceleration where Qt WebEngine and the driver support it.
-If the GPU renderer fails at startup, the app retries in software for that launch only.
-Use `run_desktop.bat --software` to select software rendering manually, or
-`run_desktop.bat --enable-gpu` to try GPU rendering with Chromium's GPU blocklist bypassed.
+## Play
 
-## Controls
+On Windows with Python 3.10 or newer in `PATH`, double-click `desktop\run_desktop.bat`.
+The launcher installs PySide6 on first run. To start from a terminal:
 
-- Hover over a core, unit, or building to inspect it. Select a building to preview its placement.
-- Left-click to place or issue orders. Drag to pan, or drag with the middle button to pan without
-  issuing an order. Use the wheel to zoom around the pointer. Right-click to cancel placement.
-- Touch still supports tap, drag, and two-finger zoom. The minimap works with both mouse and touch.
-- The status bar and placement bar are separate movable windows. Use the battlefield's Window menu
-  or `F8` to reopen and rearrange them.
-- Battlefield notifications each open a temporary, click-through window. Damage to the player's
-  core shakes the battlefield window. Low health scales it down to 72% of its normal dimensions,
-  never below 640 by 345 logical pixels. Restarting restores its full size.
+```powershell
+python -m pip install -r desktop/requirements.txt
+python desktop/desktop_app.py
+```
+
+The desktop build uses GPU acceleration when supported. Pass `--software` to select
+software rendering or `--enable-gpu` to try GPU rendering with Chromium's blocklist bypassed.
+A startup renderer failure falls back to software for that launch only.
+
+Open `docs/play/index.html` in a browser to play without Python. On the desktop, the status
+and placement bars appear in separate windows during battle and follow the main window
+when it is minimized or restored. Press `P` to pause or resume. `Esc` cancels an armed
+placement first. The start and pause screens include the full control guide.
+
+## Publish to GitHub Pages
+
+Regenerate the Windows source ZIP after changing a runtime file or this README:
+
+```powershell
+python desktop/build_download.py
+```
+
+Commit the archive along with its sources. In the repository's **Settings > Pages**,
+select **Deploy from a branch**, choose `main` and `/docs`, and save. The site uses
+relative links for the guide, browser game, and ZIP so that it also works at a
+project URL below the domain root.
 
 ## Verification
 
@@ -31,4 +49,11 @@ python tools/qt-test-shake.py --software
 python -m pip install playwright
 python -m playwright install chromium
 python tools/test-pointer-input.py
+python tools/test-pages.py
 ```
+
+## License
+
+Copyright (C) 2026 Empire Rising contributors. The project is licensed under GNU GPL
+version 3 only, without warranty. See [LICENSE](LICENSE) and
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for separately licensed dependencies.

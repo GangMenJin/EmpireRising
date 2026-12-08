@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="肛门紧：帝国崛起的在线试玩、Windows 桌面端下载和操作说明。">
+  <title>肛门紧：帝国崛起 · 试玩与下载</title>
+  <link rel="icon" href="play/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script src="play/lucide.min.js" defer></script>
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap masthead-row">
+      <a class="wordmark" href="./"><img src="play/mark.svg" width="26" height="26" alt="">帝国崛起</a>
+      <nav aria-label="文档导航">
+        <a href="#controls">操作说明</a>
+        <a href="#windows">桌面端</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="intro" aria-labelledby="title">
+      <img class="intro-image" src="images/battlefield.webp" alt="" width="1200" height="480">
+      <div class="wrap intro-content">
+        <p class="kicker">EMPIRE RISING</p>
+        <h1 id="title">肛门紧：帝国崛起</h1>
+        <p>三方即时战略。派兵、建造、占领领土，守住你的核心。</p>
+        <div class="actions">
+          <a class="action primary" href="play/index.html"><i data-lucide="play" aria-hidden="true"></i>在线体验</a>
+          <a class="action secondary" href="downloads/empire-rising-windows.zip" download>
+            <i data-lucide="download" aria-hidden="true"></i>下载 Windows 版
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap section" id="controls" aria-labelledby="controls-title">
+      <h2 id="controls-title">操作说明</h2>
+      <div class="control-columns">
+        <div>
+          <h3><i data-lucide="mouse" aria-hidden="true"></i>鼠标与触屏</h3>
+          <dl>
+            <div><dt>悬停</dt><dd>查看核心、建筑与士兵信息。</dd></div>
+            <div><dt>左键 / 点击</dt><dd>放置已选建筑，或下达集结指令。</dd></div>
+            <div><dt>拖动</dt><dd>平移视野。鼠标中键拖动只移动视野，不下令。</dd></div>
+            <div><dt>滚轮 / 双指</dt><dd>缩放视野。鼠标右键取消放置。</dd></div>
+          </dl>
+        </div>
+        <div>
+          <h3><i data-lucide="keyboard" aria-hidden="true"></i>快捷键</h3>
+          <dl>
+            <div><dt><kbd>P</kbd></dt><dd>暂停或继续。</dd></div>
+            <div><dt><kbd>Esc</kbd></dt><dd>优先取消放置，否则暂停或继续。</dd></div>
+            <div><dt><kbd>1</kbd> 至 <kbd>4</kbd></dt><dd>按放置栏顺序派兵。</dd></div>
+            <div><dt><kbd>Space</kbd></dt><dd>绝技充满后释放。</dd></div>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-band" id="windows" aria-labelledby="windows-title">
+      <div class="wrap section">
+        <h2 id="windows-title">Windows 桌面端</h2>
+        <p>下载的是源码运行包，需要 Windows 和 Python 3.10 或更新版本。解压整个 ZIP，然后双击 <code>desktop\run_desktop.bat</code>。首次启动会联网安装 PySide6。</p>
+        <p>桌面版战斗时会打开独立状态栏和放置栏。按 <kbd>P</kbd> 会隐藏战斗窗口并打开暂停菜单；继续后回到原战场。</p>
+        <a class="action secondary" href="downloads/empire-rising-windows.zip" download>
+          <i data-lucide="download" aria-hidden="true"></i>下载运行包
+        </a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap site-footer">
+    <span>帝国崛起</span>
+    <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPLv3</a>
+    <a href="play/lucide.LICENSE">Lucide 与 Feather 许可</a>
+  </footer>
+</body>
+</html>
